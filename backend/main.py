@@ -1,0 +1,328 @@
+from fastapi import FastAPI, Depends, HTTPException, Query
+from fastapi.middleware.cors import CORSMiddleware
+from sqlalchemy.orm import Session
+from sqlalchemy import func
+from datetime import datetime, timedelta
+from typing import List, Optional
+
+import models
+from database import engine, get_db
+
+models.Base.metadata.create_all(bind=engine)
+
+app = FastAPI(title="Picasa Damage & Analytics System", version="1.0.0")
+
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=["*"],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
+
+@app.get("/")
+def read_root():
+    return {"message": "Welcome to Picasa Damage & Analytics API"}
+
+# --- SEED DATA ENDPOINT ---
+@app.post("/api/seed")
+def seed_database(db: Session = Depends(get_db)):
+    existing = db.query(models.Product).first()
+    if existing:
+        return {"message": "Database already seeded"}
+    
+    # Clear existing
+    db.query(models.AuditLog).delete()
+    db.query(models.DamageDispatch).delete()
+    db.query(models.DamageReturn).delete()
+    db.query(models.InvoiceItem).delete()
+    db.query(models.Invoice).delete()
+    db.query(models.Product).delete()
+    db.query(models.Shop).delete()
+    db.commit()
+
+    # Products
+    p1 = models.Product(name="ABC Router", sku="RT-1001", sellable_stock=50, damaged_stock=0, price=2500.0, cost=1800.0)
+    p2 = models.Product(name="XYZ Switch 8Port", sku="SW-2008", sellable_stock=30, damaged_stock=0, price=1200.0, cost=850.0)
+    p3 = models.Product(name="Pro Cat6 Cable 305m", sku="CB-3006", sellable_stock=15, damaged_stock=0, price=6500.0, cost=5000.0)
+    p4 = models.Product(name="Fiber ONU Gpon", sku="ON-4001", sellable_stock=40, damaged_stock=0, price=2200.0, cost=1600.0)
+    db.add_all([p1, p2, p3, p4])
+    db.commit()
+
+    # Shops
+    s1 = models.Shop(name="ABC Electronics", phone="01711112222", address="Dhaka")
+    s2 = models.Shop(name="City Computer", phone="01822223333", address="Chittagong")
+    db.add_all([s1, s2])
+    db.commit()
+
+    # Invoices (Completed sales)
+    inv1 = models.Invoice(shop_id=s1.id, total_amount=7500.0, status="completed", created_at=datetime.utcnow() - timedelta(days=2))
+    inv2 = models.Invoice(shop_id=s2.id, total_amount=4800.0, status="completed", created_at=datetime.utcnow() - timedelta(days=5))
+    inv3 = models.Invoice(shop_id=s1.id, total_amount=2500.0, status="cancelled", created_at=datetime.utcnow() - timedelta(days=1)) # Cancelled should not inflate stats
+    db.add_all([inv1, inv2, inv3])
+    db.commit()
+
+    # Invoice Items
+    ii1 = models.InvoiceItem(invoice_id=inv1.id, product_id=p1.id, quantity=3, unit_price=2500.0, total_price=7500.0)
+    ii2 = models.InvoiceItem(invoice_id=inv2.id, product_id=p2.id, quantity=4, unit_price=1200.0, total_price=4800.0)
+    ii3 = models.InvoiceItem(invoice_id=inv3.id, product_id=p1.id, quantity=1, unit_price=2500.0, total_price=2500.0)
+    db.add_all([ii1, ii2, ii3])
+    db.commit()
+
+    # Audit Log
+    log = models.AuditLog(action="SEED", details="Database seeded with initial demo data", user="System")
+    db.add(log)
+    db.commit()
+
+    return {"message": "Database seeded successfully"}
+
+# --- TOP SELLING PRODUCTS ANALYTICS ---
+@app.get("/api/analytics/top-selling")
+def get_top_selling_products(
+    filter: str = Query("all_time", description="today, last_7_days, last_30_days, this_month, last_month, custom, all_time"),
+    start_date: Optional[str] = None,
+    end_date: Optional[str] = None,
+    search: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    now = datetime.utcnow()
+    query_start = None
+
+    if filter == "today":
+        query_start = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    elif filter == "last_7_days":
+        query_start = now - timedelta(days=7)
+    elif filter == "last_30_days":
+        query_start = now - timedelta(days=30)
+    elif filter == "this_month":
+        query_start = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
+    elif filter == "last_month":
+        last_month_end = now.replace(day=1, hour=0, minute=0, second=0, microsecond=0) - timedelta(days=1)
+        query_start = last_month_end.replace(day=1)
+        now = last_month_end.replace(hour=23, minute=59, second=59)
+    elif filter == "custom" and start_date and end_date:
+        query_start = datetime.fromisoformat(start_date)
+        now = datetime.fromisoformat(end_date)
+
+    # Base query for completed sales only
+    q = db.query(
+        models.Product.id,
+        models.Product.name,
+        models.Product.sku,
+        models.Product.sellable_stock,
+        models.Product.damaged_stock,
+        func.sum(models.InvoiceItem.quantity).label("total_qty_sold"),
+        func.sum(models.InvoiceItem.total_price).label("total_sales_amount"),
+        func.count(models.Invoice.id.distinct()).label("invoice_count")
+    ).join(models.InvoiceItem, models.Product.id == models.InvoiceItem.product_id)\
+     .join(models.Invoice, models.InvoiceItem.invoice_id == models.Invoice.id)\
+     .filter(models.Invoice.status == "completed")
+
+    if query_start:
+        q = q.filter(models.Invoice.created_at >= query_start)
+    if filter == "last_month" and 'now' in locals():
+        q = q.filter(models.Invoice.created_at <= now)
+
+    if search:
+        search_str = f"%{search}%"
+        q = q.filter((models.Product.name.ilike(search_str)) | (models.Product.sku.ilike(search_str)))
+
+    q = q.group_by(models.Product.id).order_by(func.sum(models.InvoiceItem.quantity).desc())
+    results = q.all()
+
+    ranked_products = []
+    for rank, r in enumerate(results, start=1):
+        ranked_products.append({
+            "rank": rank,
+            "product_id": r.id,
+            "product_name": r.name,
+            "sku": r.sku,
+            "sellable_stock": r.sellable_stock,
+            "damaged_stock": r.damaged_stock,
+            "total_quantity_sold": int(r.total_qty_sold or 0),
+            "total_sales_amount": float(r.total_sales_amount or 0.0),
+            "invoice_count": int(r.invoice_count or 0)
+        })
+
+    return ranked_products
+
+# --- DAMAGE MANAGEMENT ENDPOINTS ---
+
+@app.get("/api/damage/products")
+def get_products_stock(db: Session = Depends(get_db)):
+    products = db.query(models.Product).all()
+    return [{
+        "id": p.id,
+        "name": p.name,
+        "sku": p.sku,
+        "sellable_stock": p.sellable_stock,
+        "damaged_stock": p.damaged_stock
+    } for p in products]
+
+@app.get("/api/shops")
+def get_shops(search: Optional[str] = None, db: Session = Depends(get_db)):
+    q = db.query(models.Shop)
+    if search:
+        s_str = f"%{search}%"
+        q = q.filter((models.Shop.name.ilike(s_str)) | (models.Shop.phone.ilike(s_str)))
+    return q.all()
+
+@app.post("/api/damage/return-entry")
+def create_damage_return(
+    shop_id: int,
+    product_id: int,
+    damaged_quantity: int,
+    reason: str,
+    received_by: str,
+    remarks: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    if damaged_quantity <= 0:
+        raise HTTPException(status_code=400, detail="Damaged quantity must be greater than zero.")
+    
+    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    
+    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found.")
+
+    # IMPORTANT: Damaged products must NEVER be added to normal available inventory.
+    # Maintain two separate stock quantities: Available / Sellable Stock vs Damaged Stock.
+    current_damage = int(getattr(product, 'damaged_stock', 0) or 0)
+    product.damaged_stock = current_damage + int(damaged_quantity)
+
+    damage_return = models.DamageReturn(
+        shop_id=shop_id,
+        product_id=product_id,
+        damaged_quantity=damaged_quantity,
+        reason=reason,
+        remarks=remarks,
+        received_by=received_by
+    )
+    db.add(damage_return)
+
+    # Audit log
+    audit = models.AuditLog(
+        action="DAMAGE_RETURN_ENTRY",
+        details=f"Received {damaged_quantity} damaged pieces of {product.name} (SKU: {product.sku}) from shop {shop.name}. Reason: {reason}",
+        user=received_by
+    )
+    db.add(audit)
+    db.commit()
+
+    return {"message": "Damage return recorded successfully", "new_damaged_stock": product.damaged_stock}
+
+@app.post("/api/damage/dispatch-company")
+def dispatch_damage_to_company(
+    company_name: str,
+    product_id: int,
+    quantity_sent: int,
+    dispatched_by: str,
+    reference_no: Optional[str] = None,
+    remarks: Optional[str] = None,
+    db: Session = Depends(get_db)
+):
+    if quantity_sent <= 0:
+        raise HTTPException(status_code=400, detail="Quantity sent must be greater than zero.")
+    
+    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    
+    current_damage = int(getattr(product, 'damaged_stock', 0) or 0)
+    if quantity_sent > current_damage:
+        raise HTTPException(status_code=400, detail=f"Cannot dispatch {quantity_sent} pieces. Only {current_damage} damaged pieces available in stock.")
+
+    # Deduct from damaged stock
+    product.damaged_stock = current_damage - int(quantity_sent)
+
+    dispatch = models.DamageDispatch(
+        company_name=company_name,
+        product_id=product_id,
+        quantity_sent=quantity_sent,
+        reference_no=reference_no,
+        remarks=remarks,
+        dispatched_by=dispatched_by
+    )
+    db.add(dispatch)
+
+    audit = models.AuditLog(
+        action="DAMAGE_COMPANY_DISPATCH",
+        details=f"Dispatched {quantity_sent} damaged pieces of {product.name} (SKU: {product.sku}) to supplier/company {company_name}.",
+        user=dispatched_by
+    )
+    db.add(audit)
+    db.commit()
+
+    return {"message": "Damage dispatch to company recorded successfully", "remaining_damaged_stock": product.damaged_stock}
+
+@app.get("/api/damage/reports")
+def get_damage_reports(db: Session = Depends(get_db)):
+    returns = db.query(models.DamageReturn).all()
+    dispatches = db.query(models.DamageDispatch).all()
+    products = db.query(models.Product).all()
+
+    total_damaged_received = sum(r.damaged_quantity for r in returns)
+    total_damaged_dispatched = sum(d.quantity_sent for d in dispatches)
+    pending_damaged_stock = sum(p.damaged_stock for p in products)
+
+    product_wise = {}
+    for r in returns:
+        pname = r.product.name if r.product else "Unknown"
+        product_wise[pname] = product_wise.get(pname, 0) + r.damaged_quantity
+
+    shop_wise = {}
+    for r in returns:
+        sname = r.shop.name if r.shop else "Unknown"
+        shop_wise[sname] = shop_wise.get(sname, 0) + r.damaged_quantity
+
+    company_wise = {}
+    for d in dispatches:
+        cname = d.company_name
+        company_wise[cname] = company_wise.get(cname, 0) + d.quantity_sent
+
+    return {
+        "summary": {
+            "total_damaged_received": total_damaged_received,
+            "total_damaged_dispatched": total_damaged_dispatched,
+            "pending_damaged_stock": pending_damaged_stock
+        },
+        "product_wise_damage": product_wise,
+        "shop_wise_damage": shop_wise,
+        "company_wise_returns": company_wise,
+        "returns_history": [{
+            "id": r.id,
+            "shop_name": r.shop.name if r.shop else "",
+            "product_name": r.product.name if r.product else "",
+            "sku": r.product.sku if r.product else "",
+            "damaged_quantity": r.damaged_quantity,
+            "return_date": r.return_date,
+            "reason": r.reason,
+            "received_by": r.received_by,
+            "remarks": r.remarks
+        } for r in returns],
+        "dispatches_history": [{
+            "id": d.id,
+            "company_name": d.company_name,
+            "product_name": d.product.name if d.product else "",
+            "sku": d.product.sku if d.product else "",
+            "quantity_sent": d.quantity_sent,
+            "dispatch_date": d.dispatch_date,
+            "reference_no": d.reference_no,
+            "dispatched_by": d.dispatched_by,
+            "remarks": d.remarks
+        } for d in dispatches]
+    }
+
+@app.get("/api/audit-logs")
+def get_audit_logs(db: Session = Depends(get_db)):
+    logs = db.query(models.AuditLog).order_by(models.AuditLog.timestamp.desc()).all()
+    return [{
+        "id": l.id,
+        "action": l.action,
+        "details": l.details,
+        "user": l.user,
+        "timestamp": l.timestamp
+    } for l in logs]
