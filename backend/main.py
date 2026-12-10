@@ -10,7 +10,7 @@ from database import engine, get_db
 
 models.Base.metadata.create_all(bind=engine)
 
-app = FastAPI(title="Picasa Damage & Analytics System", version="1.0.0")
+app = FastAPI(title="Stock Management & Analytics System", version="1.0.0")
 
 app.add_middleware(
     CORSMiddleware,
@@ -22,7 +22,7 @@ app.add_middleware(
 
 @app.get("/")
 def read_root():
-    return {"message": "Welcome to Picasa Damage & Analytics API"}
+    return {"message": "Welcome to Stock Management & Analytics API"}
 
 # --- SEED DATA ENDPOINT ---
 @app.post("/api/seed")

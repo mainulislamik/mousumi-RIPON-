@@ -58,10 +58,10 @@ export default function Sidebar({ currentRole, setRole, activeTab, setActiveTab,
     <Box sx={{ overflow: 'auto' }}>
       <Box sx={{ p: 2, borderBottom: '1px solid #e2e8f0', backgroundColor: '#0f172a', color: '#fff' }}>
         <Typography variant="h6" align="center" sx={{ fontWeight: 'bold', color: '#38bdf8' }}>
-          PICASA ERP
+          STOCK MANAGEMENT
         </Typography>
         <Typography variant="caption" display="block" align="center" sx={{ color: '#94a3b8' }}>
-          Damage & Analytics System
+          Stock Management System
         </Typography>
       </Box>
 
@@ -87,7 +87,10 @@ export default function Sidebar({ currentRole, setRole, activeTab, setActiveTab,
           <ListItem key={item.id} disablePadding>
             <ListItemButton
               selected={activeTab === item.id}
-              onClick={() => setActiveTab(item.id)}
+              onClick={() => {
+                setActiveTab(item.id);
+                if (mobileOpen) handleDrawerToggle();
+              }}
               sx={{
                 '&.Mui-selected': {
                   backgroundColor: '#e0f2fe',
@@ -110,7 +113,7 @@ export default function Sidebar({ currentRole, setRole, activeTab, setActiveTab,
   );
 
   return (
-    <Box component="nav" sx={{ width: { sm: drawerWidth }, flexShrink: { sm: 0 } }}>
+    <Box component="nav" sx={{ width: { md: drawerWidth }, flexShrink: { md: 0 } }}>
       {/* Mobile drawer */}
       <Drawer
         variant="temporary"
@@ -118,7 +121,7 @@ export default function Sidebar({ currentRole, setRole, activeTab, setActiveTab,
         onClose={handleDrawerToggle}
         ModalProps={{ keepMounted: true }}
         sx={{
-          display: { xs: 'block', sm: 'none' },
+          display: { xs: 'block', md: 'none' },
           '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth }
         }}
       >
@@ -129,7 +132,7 @@ export default function Sidebar({ currentRole, setRole, activeTab, setActiveTab,
       <Drawer
         variant="permanent"
         sx={{
-          display: { xs: 'none', sm: 'block' },
+          display: { xs: 'none', md: 'block' },
           '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth }
         }}
         open
