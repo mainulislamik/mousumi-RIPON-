@@ -7,6 +7,9 @@ import InventoryIcon from '@mui/icons-material/Inventory';
 import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
 import Sidebar from './components/Sidebar';
 import Dashboard from './pages/Dashboard';
+import Products from './pages/Products';
+import Inventory from './pages/Inventory';
+import Sales from './pages/Sales';
 import TopSellingAnalytics from './pages/TopSellingAnalytics';
 import DamageManagement from './pages/DamageManagement';
 import { translations } from './translations';
@@ -40,7 +43,7 @@ export default function App() {
   };
 
   return (
-    <Box sx={{ display: 'flex', pb: { xs: '76px', md: 0 }, minHeight: '100vh' }}>
+    <Box sx={{ display: 'flex', pb: { xs: '80px', md: 0 }, minHeight: '100vh', position: 'relative' }}>
       <CssBaseline />
       
       {/* App Bar */}
@@ -116,13 +119,16 @@ export default function App() {
           backgroundColor: '#f8fafc',
           minHeight: '100vh',
           mt: 8,
-          mb: { xs: 8, md: 0 }
+          mb: { xs: 4, md: 0 }
         }}
       >
         {activeTab === 'dashboard' && <Dashboard setActiveTab={setActiveTab} lang={lang} />}
+        {activeTab === 'products' && <Products lang={lang} />}
+        {activeTab === 'inventory' && <Inventory lang={lang} />}
+        {activeTab === 'sales' && <Sales lang={lang} />}
         {activeTab === 'top_selling' && <TopSellingAnalytics lang={lang} />}
         {activeTab === 'damage_management' && <DamageManagement lang={lang} />}
-        {activeTab !== 'dashboard' && activeTab !== 'top_selling' && activeTab !== 'damage_management' && (
+        {activeTab !== 'dashboard' && activeTab !== 'products' && activeTab !== 'inventory' && activeTab !== 'sales' && activeTab !== 'top_selling' && activeTab !== 'damage_management' && (
           <Container maxWidth="md" sx={{ mt: 4 }}>
             <Paper sx={{ p: 4, textAlign: 'center', borderRadius: 2 }}>
               <Typography variant="h6" sx={{ mb: 2, fontWeight: 'bold' }}>
@@ -139,20 +145,21 @@ export default function App() {
       {/* Mobile App-Like Bottom Navigation Bar (Strictly Fixed) */}
       <Box
         sx={{
-          display: { xs: 'block', md: 'none' },
+          display: { xs: 'block', lg: 'none' },
           position: 'fixed',
           bottom: 0,
           left: 0,
           right: 0,
           width: '100%',
-          zIndex: 9999,
+          zIndex: 99999,
           backgroundColor: '#ffffff',
           borderTop: '1px solid #cbd5e1',
-          boxShadow: '0 -4px 20px rgba(0,0,0,0.15)'
+          boxShadow: '0 -4px 20px rgba(0,0,0,0.2)',
+          transform: 'translate3d(0,0,0)'
         }}
       >
         <BottomNavigation
-          value={activeTab === 'products' || activeTab === 'inventory' || activeTab === 'sales' || activeTab === 'dashboard' ? activeTab : 'menu_drawer'}
+          value={['dashboard', 'products', 'inventory', 'sales'].includes(activeTab) ? activeTab : 'menu_drawer'}
           onChange={(event, newValue) => {
             if (newValue === 'menu_drawer') {
               setMobileOpen(true);
