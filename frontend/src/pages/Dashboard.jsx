@@ -1,12 +1,80 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useMemo, useState } from 'react';
 import {
-  Box, Typography, Paper, Grid, Card, CardContent, Button, Table,
-  TableBody, TableCell, TableContainer, TableHead, TableRow, Chip
+  Box, Typography, Paper, Button, Stack, LinearProgress, Table, TableBody, TableCell,
+  TableContainer, TableHead, TableRow
 } from '@mui/material';
+import { alpha, useTheme } from '@mui/material/styles';
+import { ResponsiveContainer, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip } from 'recharts';
+import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import LeaderboardOutlinedIcon from '@mui/icons-material/LeaderboardOutlined';
+import AssignmentReturnOutlinedIcon from '@mui/icons-material/AssignmentReturnOutlined';
 import axios from 'axios';
 import { translations } from '../translations';
+import StockStatusBadge from '../components/StockStatusBadge';
+import { formatNumber, formatTaka, bucketByDay, lastDays } from '../lib/format';
+import { getLowStockThreshold, stockStatus, STOCK_STATUS_TONES } from '../lib/stock';
+
+const TREND_DAYS = 14;
+
+// Tonal gradient: one hue, fading into the surface. No glow, no second hue.
+function KpiCard({ icon, label, value, caption, tone }) {
+  return (
+    <Paper
+      variant="outlined"
+      sx={(theme) => {
+        const color = theme.palette[tone].main;
+        const strength = theme.palette.mode === 'dark' ? 0.18 : 0.12;
+        return {
+          p: 2.5,
+          borderRadius: 2,
+          minWidth: 0,
+          background: `linear-gradient(135deg, ${alpha(color, strength)} 0%, ${alpha(color, 0)} 75%), ${theme.palette.background.paper}`,
+          borderColor: 'divider',
+        };
+      }}
+    >
+      <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={2}>
+        <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 500 }}>{label}</Typography>
+        <Box
+          sx={(theme) => ({
+            width: 32,
+            height: 32,
+            borderRadius: 1,
+            flexShrink: 0,
+            display: 'grid',
+            placeItems: 'center',
+            color: theme.palette[tone].main,
+            bgcolor: alpha(theme.palette[tone].main, theme.palette.mode === 'dark' ? 0.2 : 0.14),
+          })}
+        >
+          {icon}
+        </Box>
+      </Stack>
+      <Typography
+        sx={{
+          mt: 2,
+          fontSize: { xs: '1.25rem', sm: '1.5rem' },
+          fontWeight: 600,
+          lineHeight: 1.25,
+          color: 'text.primary',
+          fontVariantNumeric: 'tabular-nums',
+        }}
+      >
+        {value}
+      </Typography>
+      <Typography variant="caption" sx={{ display: 'block', mt: 1, color: 'text.secondary' }} noWrap>
+        {caption}
+      </Typography>
+    </Paper>
+  );
+}
 
 export default function Dashboard({ setActiveTab, lang = 'bn' }) {
+  const theme = useTheme();
   const [stats, setStats] = useState({
     total_products: 0,
     total_revenue: 0,
@@ -14,17 +82,18 @@ export default function Dashboard({ setActiveTab, lang = 'bn' }) {
     total_damaged: 0
   });
   const [products, setProducts] = useState([]);
-  const [loading, setLoading] = useState(false);
+  const [trend, setTrend] = useState([]);
 
   const t = (key) => translations[lang]?.[key] || translations['en']?.[key] || key;
+  const threshold = getLowStockThreshold();
 
   const loadDashboardData = async () => {
-    setLoading(true);
     try {
-      const [prodRes, shopRes, analyticsRes] = await Promise.all([
+      const [prodRes, shopRes, analyticsRes, invoiceRes] = await Promise.all([
         axios.get('/api/damage/products'),
         axios.get('/api/shops'),
-        axios.get('/api/analytics/top-selling?filter=all_time')
+        axios.get('/api/analytics/top-selling?filter=all_time'),
+        axios.get('/api/invoices')
       ]);
 
       const prods = prodRes.data;
@@ -33,6 +102,9 @@ export default function Dashboard({ setActiveTab, lang = 'bn' }) {
 
       const totalRev = analytics.reduce((acc, curr) => acc + curr.total_sales_amount, 0);
       const totalDam = prods.reduce((acc, curr) => acc + curr.damaged_stock, 0);
+
+      const completed = invoiceRes.data.filter((inv) => (inv.status || 'completed') === 'completed');
+      setTrend(bucketByDay(completed, lastDays(TREND_DAYS), (inv) => inv.created_at, (inv) => inv.total_amount));
 
       setStats({
         total_products: prods.length,
@@ -43,8 +115,6 @@ export default function Dashboard({ setActiveTab, lang = 'bn' }) {
       setProducts(prods);
     } catch (err) {
       console.error("Failed to load dashboard data", err);
-    } finally {
-      setLoading(false);
     }
   };
 
@@ -52,113 +122,255 @@ export default function Dashboard({ setActiveTab, lang = 'bn' }) {
     loadDashboardData();
   }, []);
 
+  const rows = useMemo(
+    () => products.map((p) => ({ ...p, status: stockStatus(p.sellable_stock, threshold) })),
+    [products, threshold]
+  );
+
+  const statusCounts = useMemo(
+    () => rows.reduce((acc, row) => ({ ...acc, [row.status]: acc[row.status] + 1 }), { in: 0, low: 0, out: 0 }),
+    [rows]
+  );
+  const damagedProducts = rows.filter((row) => row.damaged_stock > 0).length;
+  const trendTotal = trend.reduce((acc, day) => acc + day.value, 0);
+
+  const copy = lang === 'bn'
+    ? {
+        trend: `বিক্রির প্রবণতা, গত ${TREND_DAYS} দিন`,
+        trendTotal: 'মোট',
+        stockStatus: 'স্টক অবস্থা',
+        allTime: 'সব সময়ের হিসাব',
+        lowStock: (n) => `${n} টি স্টক কম`,
+        registered: 'নিবন্ধিত দোকান',
+        affected: (n) => `${n} টি পণ্যে ড্যামেজ আছে`,
+        empty: 'এখনও কোনো পণ্য নেই।',
+      }
+    : {
+        trend: `Sales trend, last ${TREND_DAYS} days`,
+        trendTotal: 'Total',
+        stockStatus: 'Stock status',
+        allTime: 'All time, completed sales',
+        lowStock: (n) => `${n} low stock`,
+        registered: 'Registered shops',
+        affected: (n) => `${n} products with damage`,
+        empty: 'No products yet.',
+      };
+
+  const statusOrder = ['in', 'low', 'out'];
+
+  const quickActions = [
+    { key: 'sales', icon: <PointOfSaleOutlinedIcon />, primary: true },
+    { key: 'products', icon: <CategoryOutlinedIcon /> },
+    { key: 'inventory', icon: <Inventory2OutlinedIcon /> },
+    { key: 'top_selling', icon: <LeaderboardOutlinedIcon /> },
+    { key: 'damage_management', icon: <AssignmentReturnOutlinedIcon /> },
+  ];
+
   return (
-    <Box sx={{ p: { xs: 1, sm: 2 } }}>
-      <Typography variant="h5" sx={{ fontWeight: 700, mb: 3, color: '#0f172a', letterSpacing: '-0.5px', fontSize: { xs: '1.25rem', sm: '1.5rem' } }}>
-        {t('system_overview')} - {t('dashboard')}
-      </Typography>
-
-      {/* KPI Metric Summary Cards */}
-      <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Grid item xs={6} sm={6} md={3}>
-          <Card sx={{ borderRadius: 2, boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0', borderLeft: '4px solid #0284c7', height: '100%' }}>
-            <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
-              <Typography color="textSecondary" variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: '0.75rem', sm: '0.875rem' } }}>{t('total_revenue')}</Typography>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#0369a1', mt: 1, fontSize: { xs: '1.1rem', sm: '1.5rem' } }}>
-                ৳ {stats.total_revenue.toLocaleString()}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid item xs={6} sm={6} md={3}>
-          <Card sx={{ borderRadius: 2, boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0', borderLeft: '4px solid #16a34a', height: '100%' }}>
-            <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
-              <Typography color="textSecondary" variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: '0.75rem', sm: '0.875rem' } }}>{t('active_products')}</Typography>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#15803d', mt: 1, fontSize: { xs: '1.1rem', sm: '1.5rem' } }}>
-                {stats.total_products} {lang === 'bn' ? 'টি' : 'Items'}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid item xs={6} sm={6} md={3}>
-          <Card sx={{ borderRadius: 2, boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0', borderLeft: '4px solid #eab308', height: '100%' }}>
-            <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
-              <Typography color="textSecondary" variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: '0.75rem', sm: '0.875rem' } }}>{t('shops')}</Typography>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#a16207', mt: 1, fontSize: { xs: '1.1rem', sm: '1.5rem' } }}>
-                {stats.total_shops} {lang === 'bn' ? 'টি' : 'Shops'}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-        <Grid item xs={6} sm={6} md={3}>
-          <Card sx={{ borderRadius: 2, boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0', borderLeft: '4px solid #ef4444', height: '100%' }}>
-            <CardContent sx={{ p: { xs: 1.5, sm: 2 } }}>
-              <Typography color="textSecondary" variant="subtitle2" sx={{ fontWeight: 600, fontSize: { xs: '0.75rem', sm: '0.875rem' } }}>{t('damaged_stock')}</Typography>
-              <Typography variant="h5" sx={{ fontWeight: 700, color: '#b91c1c', mt: 1, fontSize: { xs: '1.1rem', sm: '1.5rem' } }}>
-                {stats.total_damaged} {lang === 'bn' ? 'পিস' : 'Pcs'}
-              </Typography>
-            </CardContent>
-          </Card>
-        </Grid>
-      </Grid>
-
-      {/* Quick Action Navigation Panels */}
-      <Grid container spacing={2} sx={{ mb: 3 }}>
-        <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 2.5, borderRadius: 2, boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0', height: '100%' }}>
-            <Typography variant="h6" sx={{ mb: 1, fontWeight: 700, color: '#0f172a', fontSize: '1.1rem' }}>{t('top_selling')}</Typography>
-            <Typography variant="body2" color="textSecondary" sx={{ mb: 2, fontSize: '0.875rem' }}>
-              {lang === 'bn' ? 'সেরা বিক্রীত পণ্য, আয়ের হিসাব এবং বিক্রয়ের ট্রেন্ড ট্র্যাক করুন।' : 'Track top performing products, revenue breakdowns, and sales trends.'}
-            </Typography>
-            <Button variant="contained" color="primary" size="small" onClick={() => setActiveTab('top_selling')} sx={{ fontWeight: 600 }}>
-              {t('top_selling')}
+    <Box>
+      {/* Title and quick actions */}
+      <Stack
+        direction={{ xs: 'column', md: 'row' }}
+        justifyContent="space-between"
+        alignItems={{ xs: 'flex-start', md: 'center' }}
+        spacing={2}
+        sx={{ mb: 3 }}
+      >
+        <Typography variant="h5" sx={{ fontWeight: 600, color: 'text.primary' }}>
+          {t('system_overview')} - {t('dashboard')}
+        </Typography>
+        <Stack direction="row" useFlexGap flexWrap="wrap" gap={1}>
+          {quickActions.map((action) => (
+            <Button
+              key={action.key}
+              variant={action.primary ? 'contained' : 'outlined'}
+              color="primary"
+              size="small"
+              startIcon={action.icon}
+              onClick={() => setActiveTab(action.key)}
+              sx={{ fontWeight: 500 }}
+            >
+              {t(action.key)}
             </Button>
-          </Paper>
-        </Grid>
-        <Grid item xs={12} md={6}>
-          <Paper sx={{ p: 2.5, borderRadius: 2, boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0', height: '100%' }}>
-            <Typography variant="h6" sx={{ mb: 1, fontWeight: 700, color: '#0f172a', fontSize: '1.1rem' }}>{t('damage_management')}</Typography>
-            <Typography variant="body2" color="textSecondary" sx={{ mb: 2, fontSize: '0.875rem' }}>
-              {lang === 'bn' ? 'দোকানের ড্যামেজ রিটার্ন এন্ট্রি ও সাপ্লায়ারের কাছে প্রেরণের হিসাব রাখুন।' : 'Record shop damage returns and dispatch defective items to suppliers.'}
-            </Typography>
-            <Button variant="contained" color="secondary" size="small" onClick={() => setActiveTab('damage_management')} sx={{ fontWeight: 600 }}>
-              {t('damage_management')}
-            </Button>
-          </Paper>
-        </Grid>
-      </Grid>
+          ))}
+        </Stack>
+      </Stack>
 
-      {/* Current Inventory Stock Overview Table */}
-      <Paper sx={{ p: { xs: 1.5, sm: 2.5 }, borderRadius: 2, boxShadow: '0 1px 3px 0 rgb(0 0 0 / 0.1)', border: '1px solid #e2e8f0' }}>
-        <Typography variant="h6" sx={{ mb: 2, fontWeight: 700, color: '#0f172a', fontSize: '1.1rem' }}>{t('inventory_status')}</Typography>
+      {/* KPI row */}
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: 'repeat(2, minmax(0, 1fr))', lg: 'repeat(4, minmax(0, 1fr))' },
+          gap: 2,
+          mb: 3,
+        }}
+      >
+        <KpiCard
+          tone="primary"
+          icon={<PointOfSaleOutlinedIcon fontSize="small" />}
+          label={t('total_revenue')}
+          value={formatTaka(stats.total_revenue)}
+          caption={copy.allTime}
+        />
+        <KpiCard
+          tone="success"
+          icon={<CategoryOutlinedIcon fontSize="small" />}
+          label={t('active_products')}
+          value={`${formatNumber(stats.total_products)} ${t('items')}`}
+          caption={copy.lowStock(statusCounts.low)}
+        />
+        <KpiCard
+          tone="warning"
+          icon={<StorefrontOutlinedIcon fontSize="small" />}
+          label={t('shops')}
+          value={formatNumber(stats.total_shops)}
+          caption={copy.registered}
+        />
+        <KpiCard
+          tone="error"
+          icon={<ReportProblemOutlinedIcon fontSize="small" />}
+          label={t('damaged_stock')}
+          value={`${formatNumber(stats.total_damaged)} ${t('pcs')}`}
+          caption={copy.affected(damagedProducts)}
+        />
+      </Box>
+
+      {/* Chart and stock status */}
+      <Box
+        sx={{
+          display: 'grid',
+          gridTemplateColumns: { xs: 'minmax(0, 1fr)', lg: 'minmax(0, 2fr) minmax(0, 1fr)' },
+          gap: 2,
+          mb: 3,
+          alignItems: 'stretch',
+        }}
+      >
+        <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, minWidth: 0 }}>
+          <Stack direction="row" justifyContent="space-between" alignItems="baseline" flexWrap="wrap" useFlexGap gap={1} sx={{ mb: 2 }}>
+            <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem' }}>{copy.trend}</Typography>
+            <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
+              {copy.trendTotal}: <Box component="span" sx={{ color: 'text.primary', fontWeight: 600 }}>{formatTaka(trendTotal)}</Box>
+            </Typography>
+          </Stack>
+          <Box sx={{ width: '100%', height: 260 }}>
+            <ResponsiveContainer width="100%" height="100%">
+              <AreaChart data={trend} margin={{ top: 8, right: 8, bottom: 0, left: 0 }}>
+                <CartesianGrid vertical={false} stroke={theme.palette.divider} />
+                <XAxis
+                  dataKey="label"
+                  tickLine={false}
+                  axisLine={false}
+                  interval="preserveStartEnd"
+                  minTickGap={24}
+                  tick={{ fill: theme.palette.text.secondary, fontSize: 12 }}
+                />
+                <YAxis
+                  tickLine={false}
+                  axisLine={false}
+                  width={56}
+                  tickFormatter={(v) => formatNumber(v)}
+                  tick={{ fill: theme.palette.text.secondary, fontSize: 12 }}
+                />
+                <Tooltip
+                  formatter={(value) => [formatTaka(value), copy.trendTotal]}
+                  cursor={{ stroke: theme.palette.divider }}
+                  contentStyle={{
+                    backgroundColor: theme.palette.background.paper,
+                    border: `1px solid ${theme.palette.divider}`,
+                    borderRadius: 8,
+                    fontSize: 13,
+                    color: theme.palette.text.primary,
+                    boxShadow: 'none',
+                  }}
+                  labelStyle={{ color: theme.palette.text.secondary }}
+                />
+                <Area
+                  type="monotone"
+                  dataKey="value"
+                  stroke={theme.palette.primary.main}
+                  strokeWidth={2}
+                  fill={theme.palette.primary.main}
+                  fillOpacity={0.1}
+                  dot={false}
+                  activeDot={{ r: 4, strokeWidth: 0 }}
+                />
+              </AreaChart>
+            </ResponsiveContainer>
+          </Box>
+        </Paper>
+
+        <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, minWidth: 0 }}>
+          <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem', mb: 2.5 }}>{copy.stockStatus}</Typography>
+          <Stack spacing={2.5}>
+            {statusOrder.map((status) => {
+              const count = statusCounts[status];
+              const share = rows.length ? (count / rows.length) * 100 : 0;
+              return (
+                <Box key={status}>
+                  <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mb: 1 }}>
+                    <StockStatusBadge status={status} lang={lang} />
+                    <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                      {formatNumber(count)}
+                    </Typography>
+                  </Stack>
+                  <LinearProgress
+                    variant="determinate"
+                    value={share}
+                    color={STOCK_STATUS_TONES[status]}
+                    sx={{ height: 6, borderRadius: 3, bgcolor: 'action.hover' }}
+                  />
+                </Box>
+              );
+            })}
+          </Stack>
+          <Typography variant="caption" sx={{ display: 'block', mt: 3, color: 'text.secondary' }}>
+            {lang === 'bn' ? `মোট ${formatNumber(rows.length)} টি পণ্য` : `${formatNumber(rows.length)} products in total`}
+          </Typography>
+        </Paper>
+      </Box>
+
+      {/* Inventory status table */}
+      <Paper variant="outlined" sx={{ p: { xs: 2, sm: 2.5 }, borderRadius: 2 }}>
+        <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem', mb: 2 }}>{t('inventory_status')}</Typography>
         <TableContainer>
-          <Table size="small">
-            <TableHead sx={{ backgroundColor: '#f8fafc' }}>
+          <Table size="small" sx={{ minWidth: 480 }}>
+            <TableHead>
               <TableRow>
-                <TableCell sx={{ fontWeight: 700, color: '#475569' }}>{t('product_name')}</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: '#475569' }}>{t('sku')}</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: '#475569' }} align="right">{t('available_stock')}</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: '#475569' }} align="right">{t('damaged_stock')}</TableCell>
-                <TableCell sx={{ fontWeight: 700, color: '#475569' }} align="right">Status</TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('product_name')}</TableCell>
+                <TableCell sx={{ color: 'text.secondary', fontWeight: 500, display: { xs: 'none', md: 'table-cell' } }}>{t('sku')}</TableCell>
+                <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('available_stock')}</TableCell>
+                <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('damaged_stock')}</TableCell>
+                <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('status')}</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
-              {products.map((p) => (
+              {rows.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={5} align="center" sx={{ py: 4, color: 'text.secondary' }}>{copy.empty}</TableCell>
+                </TableRow>
+              )}
+              {rows.map((p) => (
                 <TableRow key={p.id} hover>
-                  <TableCell sx={{ fontWeight: 600, color: '#0f172a' }}>{p.name}</TableCell>
-                  <TableCell><code style={{ color: '#0284c7', background: '#f1f5f9', padding: '2px 6px', borderRadius: '4px' }}>{p.sku}</code></TableCell>
-                  <TableCell align="right">
-                    <Chip label={`${p.sellable_stock} Pcs`} size="small" variant="outlined" color="success" />
+                  <TableCell sx={{ fontWeight: 500, color: 'text.primary' }}>{p.name}</TableCell>
+                  <TableCell sx={{ display: { xs: 'none', md: 'table-cell' } }}>
+                    <Box
+                      component="code"
+                      sx={{ fontFamily: 'monospace', fontSize: '0.8125rem', color: 'primary.main', bgcolor: 'action.hover', px: 0.75, py: 0.25, borderRadius: 1 }}
+                    >
+                      {p.sku}
+                    </Box>
                   </TableCell>
-                  <TableCell align="right" sx={{ fontWeight: 700, color: p.damaged_stock > 0 ? '#b91c1c' : '#64748b' }}>
-                    {p.damaged_stock} Pcs
+                  <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.primary' }}>
+                    {formatNumber(p.sellable_stock)} {t('pcs')}
+                  </TableCell>
+                  <TableCell
+                    align="right"
+                    sx={{ fontVariantNumeric: 'tabular-nums', fontWeight: p.damaged_stock > 0 ? 600 : 400, color: p.damaged_stock > 0 ? 'error.main' : 'text.secondary' }}
+                  >
+                    {formatNumber(p.damaged_stock)} {t('pcs')}
                   </TableCell>
                   <TableCell align="right">
-                    {p.sellable_stock <= 10 ? (
-                      <Chip label={t('low_stock')} size="small" color="warning" />
-                    ) : (
-                      <Chip label={t('in_stock')} size="small" color="success" variant="outlined" />
-                    )}
+                    <StockStatusBadge status={p.status} lang={lang} />
                   </TableCell>
                 </TableRow>
               ))}

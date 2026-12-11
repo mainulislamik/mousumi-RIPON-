@@ -25,7 +25,6 @@ export default function DamageManagement() {
 
   // Company Return Form
   const [dispatchForm, setDispatchForm] = useState({
-    company_name: '',
     product_id: '',
     quantity_sent: 1,
     reference_no: '',
@@ -71,7 +70,7 @@ export default function DamageManagement() {
     try {
       const res = await axios.post('/api/damage/dispatch-company', null, { params: dispatchForm });
       setAlert({ type: 'success', msg: `Dispatched to company successfully. Remaining Damaged Stock: ${res.data.remaining_damaged_stock}` });
-      setDispatchForm({ ...dispatchForm, quantity_sent: 1, company_name: '', reference_no: '', remarks: '' });
+      setDispatchForm({ ...dispatchForm, quantity_sent: 1, reference_no: '', remarks: '' });
       loadData();
     } catch (err) {
       setAlert({ type: 'error', msg: err.response?.data?.detail || "Failed to dispatch" });
@@ -227,16 +226,7 @@ export default function DamageManagement() {
           <Box component="form" onSubmit={handleDispatchSubmit}>
             <Grid container spacing={3}>
               <Grid item xs={12} md={6}>
-                <TextField
-                  fullWidth
-                  size="small"
-                  label="Supplier / Company Name"
-                  required
-                  value={dispatchForm.company_name}
-                  onChange={(e) => setDispatchForm({ ...dispatchForm, company_name: e.target.value })}
-                />
-              </Grid>
-              <Grid item xs={12} md={6}>
+
                 <FormControl fullWidth size="small" required>
                   <InputLabel>Select Damaged Product</InputLabel>
                   <Select

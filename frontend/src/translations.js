@@ -66,7 +66,13 @@ export const translations = {
     inventory_status: "Inventory Stock Status Overview",
     low_stock: "Low Stock",
     in_stock: "In Stock",
-    app_menu: "Menu"
+    app_menu: "Menu",
+    status: "Status",
+    pcs: "Pcs",
+    items: "Items",
+    qty: "Qty",
+    price: "Price",
+    action: "Action"
   },
   bn: {
     dashboard: "ড্যাশবোর্ড",
@@ -133,6 +139,12 @@ export const translations = {
     inventory_status: "ইনভেন্টরি স্টক স্ট্যাটাস ওভারভিউ",
     low_stock: "স্টক কম",
     in_stock: "স্টকে আছে",
-    app_menu: "মেনু"
+    app_menu: "মেনু",
+    status: "স্ট্যাটাস",
+    pcs: "পিস",
+    items: "টি",
+    qty: "পরিমাণ",
+    price: "মূল্য",
+    action: "কার্যক্রম"
   }
 };

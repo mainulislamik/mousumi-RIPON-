@@ -1,120 +1,252 @@
 import React from 'react';
 import {
   Drawer, List, ListItem, ListItemButton, ListItemIcon, ListItemText,
-  Divider, Box, Typography, Select, MenuItem, FormControl, InputLabel
+  Divider, Box, Typography, Select, MenuItem, FormControl, InputLabel, IconButton, Tooltip, useTheme
 } from '@mui/material';
-import DashboardIcon from '@mui/icons-material/Dashboard';
-import ShoppingBagIcon from '@mui/icons-material/ShoppingBag';
-import InventoryIcon from '@mui/icons-material/Inventory';
-import CompareArrowsIcon from '@mui/icons-material/CompareArrows';
-import StorefrontIcon from '@mui/icons-material/Storefront';
-import ReceiptLongIcon from '@mui/icons-material/ReceiptLong';
-import HistoryIcon from '@mui/icons-material/History';
-import DescriptionIcon from '@mui/icons-material/Description';
-import AssessmentIcon from '@mui/icons-material/Assessment';
-import ReportProblemIcon from '@mui/icons-material/ReportProblem';
-import LocalShippingIcon from '@mui/icons-material/LocalShipping';
-import PeopleIcon from '@mui/icons-material/People';
-import InsertChartIcon from '@mui/icons-material/InsertChart';
-import SettingsIcon from '@mui/icons-material/Settings';
-import SecurityIcon from '@mui/icons-material/Security';
+import { alpha } from '@mui/material/styles';
+import CloseIcon from '@mui/icons-material/Close';
+import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
+import ChevronRightIcon from '@mui/icons-material/ChevronRight';
+import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
+import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
+import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
+import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
+import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
+import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
+import DescriptionOutlinedIcon from '@mui/icons-material/DescriptionOutlined';
+import TrendingUpOutlinedIcon from '@mui/icons-material/TrendingUpOutlined';
+import ReportProblemOutlinedIcon from '@mui/icons-material/ReportProblemOutlined';
+import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined';
+import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
+import BarChartOutlinedIcon from '@mui/icons-material/BarChartOutlined';
+import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
+import { translations } from '../translations';
 
-const drawerWidth = 260;
+export const SIDEBAR_WIDTH = 260;
+export const SIDEBAR_COLLAPSED_WIDTH = 72;
 
-export default function Sidebar({ currentRole, setRole, activeTab, setActiveTab, mobileOpen, handleDrawerToggle }) {
-  // Super Admin Navigation
-  const superAdminMenu = [
-    { id: 'dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
-    { id: 'products', label: 'Products', icon: <ShoppingBagIcon /> },
-    { id: 'inventory', label: 'Inventory', icon: <InventoryIcon /> },
-    { id: 'stock_in_out', label: 'Stock IN / OUT', icon: <CompareArrowsIcon /> },
-    { id: 'shops', label: 'Shops / Customers', icon: <StorefrontIcon /> },
-    { id: 'sales', label: 'Sales & Billing', icon: <ReceiptLongIcon /> },
-    { id: 'invoice_history', label: 'Invoice History', icon: <HistoryIcon /> },
-    { id: 'purchase_bills', label: 'Purchase Bills', icon: <DescriptionIcon /> },
-    { id: 'top_selling', label: 'Top Selling Products', icon: <AssessmentIcon /> },
-    { id: 'damage_management', label: 'Damage Management', icon: <ReportProblemIcon /> },
-    { id: 'company_returns', label: 'Company Returns', icon: <LocalShippingIcon /> },
-    { id: 'employees', label: 'Employees', icon: <PeopleIcon /> },
-    { id: 'reports', label: 'Reports', icon: <InsertChartIcon /> },
-    { id: 'settings', label: 'Settings', icon: <SettingsIcon /> },
-    { id: 'audit_logs', label: 'Audit Logs', icon: <SecurityIcon /> },
-  ];
+const MOBILE_DRAWER_Z_INDEX = 1450;
 
-  // Sales Employee Navigation
-  const salesEmployeeMenu = [
-    { id: 'dashboard', label: 'Dashboard', icon: <DashboardIcon /> },
-    { id: 'products', label: 'Product Search', icon: <ShoppingBagIcon /> },
-    { id: 'inventory', label: 'Inventory', icon: <InventoryIcon /> },
-    { id: 'shops', label: 'Shops / Customers', icon: <StorefrontIcon /> },
-    { id: 'sales', label: 'Create Invoice', icon: <ReceiptLongIcon /> },
-    { id: 'invoice_history', label: 'Invoice History', icon: <HistoryIcon /> },
-    { id: 'damage_management', label: 'Damage Return Entry', icon: <ReportProblemIcon /> },
-  ];
+const NAV_ICONS = {
+  dashboard: DashboardOutlinedIcon,
+  products: CategoryOutlinedIcon,
+  inventory: Inventory2OutlinedIcon,
+  shops: StorefrontOutlinedIcon,
+  sales: PointOfSaleOutlinedIcon,
+  invoice_history: ReceiptLongOutlinedIcon,
+  purchase_bills: DescriptionOutlinedIcon,
+  top_selling: TrendingUpOutlinedIcon,
+  damage_management: ReportProblemOutlinedIcon,
+  company_returns: LocalShippingOutlinedIcon,
+  employees: GroupOutlinedIcon,
+  reports: BarChartOutlinedIcon,
+  settings: SettingsOutlinedIcon,
+  audit_logs: ShieldOutlinedIcon,
+};
 
-  const menuItems = currentRole === 'Super Admin' ? superAdminMenu : salesEmployeeMenu;
+const SUPER_ADMIN_IDS = [
+  'dashboard', 'sales', 'products', 'inventory', 'shops', 'invoice_history', 'purchase_bills',
+  'top_selling', 'damage_management', 'company_returns', 'employees', 'reports', 'settings', 'audit_logs',
+];
 
-  const drawerContent = (
-    <Box sx={{ overflow: 'auto' }}>
-      <Box sx={{ p: 2, borderBottom: '1px solid #e2e8f0', backgroundColor: '#0f172a', color: '#fff' }}>
-        <Typography variant="h6" align="center" sx={{ fontWeight: 'bold', color: '#38bdf8' }}>
-          STOCK MANAGEMENT
-        </Typography>
-        <Typography variant="caption" display="block" align="center" sx={{ color: '#94a3b8' }}>
-          Stock Management System
-        </Typography>
+const SALES_EMPLOYEE_IDS = [
+  'dashboard', 'sales', 'products', 'inventory', 'shops', 'invoice_history', 'damage_management',
+];
+
+export default function Sidebar({
+  currentRole,
+  setRole,
+  activeTab,
+  setActiveTab,
+  mobileOpen,
+  handleDrawerToggle,
+  collapsed = false,
+  onToggleCollapse,
+  lang = 'bn',
+}) {
+  const theme = useTheme();
+  const isDark = theme.palette.mode === 'dark';
+  const primary = theme.palette.primary.main;
+
+  const t = (key) => translations[lang]?.[key] || translations.en?.[key] || key;
+
+  const menuIds = currentRole === 'Super Admin' ? SUPER_ADMIN_IDS : SALES_EMPLOYEE_IDS;
+
+  const glassPaperSx = {
+    boxSizing: 'border-box',
+    width: SIDEBAR_WIDTH,
+    backgroundImage: 'none',
+    backgroundColor: isDark ? 'rgba(15, 23, 42, 0.85)' : 'rgba(255, 255, 255, 0.85)',
+    backdropFilter: 'blur(12px)',
+    WebkitBackdropFilter: 'blur(12px)',
+    borderRight: 1,
+    borderColor: 'divider',
+    overflowX: 'hidden',
+    transition: 'width 200ms ease-out',
+  };
+
+  const navItemSx = {
+    position: 'relative',
+    mx: 1,
+    borderRadius: 2,
+    minHeight: 44,
+    color: 'text.secondary',
+    transition: 'background-color 150ms ease-out, color 150ms ease-out',
+    '& .MuiListItemIcon-root': { color: 'inherit', transition: 'color 150ms ease-out' },
+    '&:hover': {
+      backgroundColor: alpha(primary, 0.08),
+      color: 'text.primary',
+    },
+    '&.Mui-selected': {
+      color: 'primary.main',
+      backgroundColor: alpha(primary, 0.14),
+      '&:hover': { backgroundColor: alpha(primary, 0.18) },
+    },
+    '&.Mui-selected::before': {
+      content: '""',
+      position: 'absolute',
+      left: 0,
+      top: 10,
+      bottom: 10,
+      width: 3,
+      borderRadius: 2,
+      backgroundColor: 'primary.main',
+    },
+  };
+
+  const renderContent = (isCollapsed) => (
+    <Box sx={{ display: 'flex', flexDirection: 'column', height: '100%' }}>
+      <Box
+        sx={{
+          px: isCollapsed ? 1 : 2,
+          py: 2,
+          minHeight: 64,
+          display: 'flex',
+          alignItems: 'center',
+          justifyContent: isCollapsed ? 'center' : 'space-between',
+          gap: 1,
+          borderBottom: 1,
+          borderColor: 'divider',
+        }}
+      >
+        {!isCollapsed && (
+          <Box sx={{ minWidth: 0 }}>
+            <Typography sx={{ fontWeight: 600, fontSize: '1rem', lineHeight: 1.3 }} noWrap>
+              Stock Management
+            </Typography>
+            <Typography variant="caption" color="text.secondary" component="div" noWrap>
+              Inventory &amp; billing
+            </Typography>
+          </Box>
+        )}
+
+        {/* Desktop: collapse toggle */}
+        <IconButton
+          onClick={onToggleCollapse}
+          aria-label={isCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
+          size="small"
+          sx={{ display: { xs: 'none', md: 'inline-flex' }, flexShrink: 0 }}
+        >
+          {isCollapsed ? <ChevronRightIcon fontSize="small" /> : <ChevronLeftIcon fontSize="small" />}
+        </IconButton>
+
+        {/* Mobile: close button */}
+        <IconButton
+          onClick={handleDrawerToggle}
+          aria-label="close navigation menu"
+          size="small"
+          sx={{ display: { md: 'none' }, flexShrink: 0 }}
+        >
+          <CloseIcon fontSize="small" />
+        </IconButton>
       </Box>
 
-      <Box sx={{ p: 2 }}>
-        <FormControl fullWidth size="small">
-          <InputLabel id="role-select-label">Switch Role</InputLabel>
-          <Select
-            labelId="role-select-label"
-            value={currentRole}
-            label="Switch Role"
-            onChange={(e) => setRole(e.target.value)}
-          >
-            <MenuItem value="Super Admin">Super Admin</MenuItem>
-            <MenuItem value="Sales Employee">Sales Employee</MenuItem>
-          </Select>
-        </FormControl>
-      </Box>
+      {!isCollapsed && (
+        <Box sx={{ p: 2 }}>
+          <FormControl fullWidth size="small">
+            <InputLabel id="role-select-label">{t('role') || 'Role'}</InputLabel>
+            <Select
+              labelId="role-select-label"
+              value={currentRole}
+              label={t('role') || 'Role'}
+              onChange={(e) => setRole(e.target.value)}
+            >
+              <MenuItem value="Super Admin">{lang === 'bn' ? 'সুপার এডমিন (Super Admin)' : 'Super Admin'}</MenuItem>
+              <MenuItem value="Sales Employee">{lang === 'bn' ? 'সেলস কর্মী (Sales Employee)' : 'Sales Employee'}</MenuItem>
+            </Select>
+          </FormControl>
+        </Box>
+      )}
 
-      <Divider />
+      {!isCollapsed && <Divider />}
 
-      <List>
-        {menuItems.map((item) => (
-          <ListItem key={item.id} disablePadding>
+      <List component="div" aria-label="main navigation" sx={{ py: 1, flexGrow: 1, overflowY: 'auto' }}>
+        {menuIds.map((id) => {
+          const Icon = NAV_ICONS[id];
+          const label = t(id);
+          const selected = activeTab === id;
+
+          const button = (
             <ListItemButton
-              selected={activeTab === item.id}
+              selected={selected}
+              aria-current={selected ? 'page' : undefined}
+              aria-label={isCollapsed ? label : undefined}
               onClick={() => {
-                setActiveTab(item.id);
+                setActiveTab(id);
                 if (mobileOpen) handleDrawerToggle();
               }}
               sx={{
-                '&.Mui-selected': {
-                  backgroundColor: '#e0f2fe',
-                  borderRight: '4px solid #0284c7',
-                  '& .MuiListItemIcon-root': { color: '#0284c7' },
-                  '& .MuiListItemText-primary': { color: '#0369a1', fontWeight: 'bold' }
-                },
-                '&:hover': {
-                  backgroundColor: '#f1f5f9'
-                }
+                ...navItemSx,
+                justifyContent: isCollapsed ? 'center' : 'flex-start',
+                px: isCollapsed ? 0 : 1.5,
               }}
             >
-              <ListItemIcon sx={{ color: '#64748b', minWidth: 40 }}>{item.icon}</ListItemIcon>
-              <ListItemText primary={item.label} primaryTypographyProps={{ fontSize: '0.9rem' }} />
+              <ListItemIcon
+                sx={{
+                  minWidth: isCollapsed ? 0 : 40,
+                  justifyContent: 'center',
+                  color: 'inherit',
+                }}
+              >
+                <Icon fontSize="small" />
+              </ListItemIcon>
+              {!isCollapsed && (
+                <ListItemText
+                  primary={label}
+                  primaryTypographyProps={{ fontSize: '0.9rem', fontWeight: selected ? 600 : 500, noWrap: true }}
+                />
+              )}
             </ListItemButton>
-          </ListItem>
-        ))}
+          );
+
+          return (
+            <ListItem key={id} disablePadding sx={{ display: 'block' }}>
+              {isCollapsed ? (
+                <Tooltip title={label} placement="right" arrow>
+                  {button}
+                </Tooltip>
+              ) : (
+                button
+              )}
+            </ListItem>
+          );
+        })}
       </List>
     </Box>
   );
 
   return (
-    <Box component="nav" sx={{ width: { md: drawerWidth }, flexShrink: { md: 0 } }}>
-      {/* Mobile drawer */}
+    <Box
+      component="nav"
+      aria-label="sidebar"
+      sx={{
+        width: { md: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH },
+        flexShrink: { md: 0 },
+        transition: 'width 200ms ease-out',
+      }}
+    >
+      {/* Mobile temporary drawer */}
       <Drawer
         variant="temporary"
         open={mobileOpen}
@@ -122,22 +254,26 @@ export default function Sidebar({ currentRole, setRole, activeTab, setActiveTab,
         ModalProps={{ keepMounted: true }}
         sx={{
           display: { xs: 'block', md: 'none' },
-          '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth }
+          zIndex: MOBILE_DRAWER_Z_INDEX,
+          '& .MuiDrawer-paper': { ...glassPaperSx, zIndex: MOBILE_DRAWER_Z_INDEX },
         }}
       >
-        {drawerContent}
+        {renderContent(false)}
       </Drawer>
 
-      {/* Desktop drawer */}
+      {/* Desktop persistent, collapsible drawer */}
       <Drawer
         variant="permanent"
+        open
         sx={{
           display: { xs: 'none', md: 'block' },
-          '& .MuiDrawer-paper': { boxSizing: 'border-box', width: drawerWidth }
+          '& .MuiDrawer-paper': {
+            ...glassPaperSx,
+            width: collapsed ? SIDEBAR_COLLAPSED_WIDTH : SIDEBAR_WIDTH,
+          },
         }}
-        open
       >
-        {drawerContent}
+        {renderContent(collapsed)}
       </Drawer>
     </Box>
   );

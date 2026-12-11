@@ -8,6 +8,19 @@ from typing import List, Optional
 import models
 from database import engine, get_db
 
+from pydantic import BaseModel
+
+class InvoiceItemCreate(BaseModel):
+    product_id: int
+    quantity: int
+    unit_price: float
+
+class InvoiceCreate(BaseModel):
+    shop_id: int
+    payment_method: str = "cash"
+    discount: float = 0.0
+    items: List[InvoiceItemCreate]
+
 models.Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="Stock Management & Analytics System", version="1.0.0")
@@ -148,6 +161,14 @@ def get_top_selling_products(
 
 # --- DAMAGE MANAGEMENT ENDPOINTS ---
 
+class ProductWrite(BaseModel):
+    name: str
+    sku: str
+    sellable_stock: int = 0
+    price: float = 0.0
+    cost: float = 0.0
+    user: str = "Super Admin"
+
 @app.get("/api/damage/products")
 def get_products_stock(db: Session = Depends(get_db)):
     products = db.query(models.Product).all()
@@ -156,8 +177,73 @@ def get_products_stock(db: Session = Depends(get_db)):
         "name": p.name,
         "sku": p.sku,
         "sellable_stock": p.sellable_stock,
-        "damaged_stock": p.damaged_stock
+        "damaged_stock": p.damaged_stock,
+        "price": p.price or 0.0,
+        "cost": p.cost or 0.0
     } for p in products]
+
+@app.post("/api/products")
+def create_product(payload: ProductWrite, db: Session = Depends(get_db)):
+    name, sku = payload.name.strip(), payload.sku.strip()
+    if not name or not sku:
+        raise HTTPException(status_code=400, detail="Product name and SKU are required.")
+    if payload.sellable_stock < 0 or payload.price < 0 or payload.cost < 0:
+        raise HTTPException(status_code=400, detail="Stock, price and cost cannot be negative.")
+    if db.query(models.Product).filter(models.Product.sku == sku).first():
+        raise HTTPException(status_code=409, detail="A product with this SKU already exists.")
+
+    product = models.Product(
+        name=name, sku=sku, sellable_stock=payload.sellable_stock,
+        damaged_stock=0, price=payload.price, cost=payload.cost
+    )
+    db.add(product)
+    db.add(models.AuditLog(
+        action="PRODUCT_CREATE",
+        details=f"Created product {name} (SKU: {sku}) with {payload.sellable_stock} sellable pieces.",
+        user=payload.user
+    ))
+    db.commit()
+    db.refresh(product)
+    return {"id": product.id, "message": "Product created successfully"}
+
+@app.put("/api/products/{product_id}")
+def update_product(product_id: int, payload: ProductWrite, db: Session = Depends(get_db)):
+    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+
+    name, sku = payload.name.strip(), payload.sku.strip()
+    if not name or not sku:
+        raise HTTPException(status_code=400, detail="Product name and SKU are required.")
+    if payload.sellable_stock < 0 or payload.price < 0 or payload.cost < 0:
+        raise HTTPException(status_code=400, detail="Stock, price and cost cannot be negative.")
+    clash = db.query(models.Product).filter(models.Product.sku == sku, models.Product.id != product_id).first()
+    if clash:
+        raise HTTPException(status_code=409, detail="A product with this SKU already exists.")
+
+    changes = []
+    if product.name != name:
+        changes.append(f"name {product.name} -> {name}")
+    if product.sku != sku:
+        changes.append(f"SKU {product.sku} -> {sku}")
+    if product.sellable_stock != payload.sellable_stock:
+        changes.append(f"sellable stock {product.sellable_stock} -> {payload.sellable_stock}")
+    if product.price != payload.price:
+        changes.append(f"price {product.price} -> {payload.price}")
+    if product.cost != payload.cost:
+        changes.append(f"cost {product.cost} -> {payload.cost}")
+
+    product.name, product.sku = name, sku
+    product.sellable_stock, product.price, product.cost = payload.sellable_stock, payload.price, payload.cost
+
+    if changes:
+        db.add(models.AuditLog(
+            action="PRODUCT_UPDATE",
+            details=f"Updated product {name} (SKU: {sku}): " + "; ".join(changes) + ".",
+            user=payload.user
+        ))
+    db.commit()
+    return {"id": product.id, "message": "Product updated successfully"}
 
 @app.get("/api/shops")
 def get_shops(search: Optional[str] = None, db: Session = Depends(get_db)):
@@ -326,3 +412,76 @@ def get_audit_logs(db: Session = Depends(get_db)):
         "user": l.user,
         "timestamp": l.timestamp
     } for l in logs]
+
+@app.post("/api/invoices")
+def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
+    shop = db.query(models.Shop).filter(models.Shop.id == payload.shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found.")
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Cart is empty.")
+    
+    subtotal = sum(item.quantity * item.unit_price for item in payload.items)
+    total_amount = max(0.0, subtotal - payload.discount)
+    
+    invoice = models.Invoice(
+        shop_id=payload.shop_id,
+        total_amount=total_amount,
+        status="completed"
+    )
+    db.add(invoice)
+    db.commit()
+    db.refresh(invoice)
+    
+    for item_data in payload.items:
+        product = db.query(models.Product).filter(models.Product.id == item_data.product_id).first()
+        if not product:
+            raise HTTPException(status_code=404, detail=f"Product {item_data.product_id} not found.")
+        current_stock = int(getattr(product, 'sellable_stock', 0) or 0)
+        if current_stock < item_data.quantity:
+            raise HTTPException(status_code=400, detail=f"Insufficient sellable stock for {product.name}.")
+        
+        setattr(product, 'sellable_stock', current_stock - item_data.quantity)
+        
+        item_total = item_data.quantity * item_data.unit_price
+        inv_item = models.InvoiceItem(
+            invoice_id=invoice.id,
+            product_id=product.id,
+            quantity=item_data.quantity,
+            unit_price=item_data.unit_price,
+            total_price=item_total
+        )
+        db.add(inv_item)
+    
+    db.commit()
+    return {"message": "Invoice created successfully", "invoice_id": invoice.id, "total_amount": total_amount}
+
+@app.get("/api/invoices")
+def get_invoices(db: Session = Depends(get_db)):
+    invoices = db.query(models.Invoice).order_by(models.Invoice.created_at.desc()).all()
+    result = []
+    for inv in invoices:
+        shop = db.query(models.Shop).filter(models.Shop.id == inv.shop_id).first()
+        items = []
+        for ii in inv.items:
+            prod = db.query(models.Product).filter(models.Product.id == ii.product_id).first()
+            items.append({
+                "product_id": ii.product_id,
+                "name": prod.name if prod else "Unknown",
+                "sku": prod.sku if prod else "",
+                "quantity": ii.quantity,
+                "unit_price": ii.unit_price,
+                "total_price": ii.total_price
+            })
+        result.append({
+            "id": inv.id,
+            "shop_id": inv.shop_id,
+            "shop_name": shop.name if shop else "Unknown",
+            "shop_phone": shop.phone if shop else "",
+            "shop_address": shop.address if shop else "",
+            "total_amount": inv.total_amount,
+            "status": inv.status,
+            "created_at": inv.created_at.isoformat() if getattr(inv, 'created_at', None) is not None else "",
+            "items": items
+        })
+    return result
