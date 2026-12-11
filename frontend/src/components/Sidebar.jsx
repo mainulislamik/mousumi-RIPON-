@@ -8,7 +8,6 @@ import CloseIcon from '@mui/icons-material/Close';
 import ChevronLeftIcon from '@mui/icons-material/ChevronLeft';
 import ChevronRightIcon from '@mui/icons-material/ChevronRight';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
-import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import StorefrontOutlinedIcon from '@mui/icons-material/StorefrontOutlined';
 import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
@@ -20,7 +19,6 @@ import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 import BarChartOutlinedIcon from '@mui/icons-material/BarChartOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
-import ShieldOutlinedIcon from '@mui/icons-material/ShieldOutlined';
 import { translations } from '../translations';
 
 export const SIDEBAR_WIDTH = 260;
@@ -30,7 +28,6 @@ const MOBILE_DRAWER_Z_INDEX = 1450;
 
 const NAV_ICONS = {
   dashboard: DashboardOutlinedIcon,
-  products: CategoryOutlinedIcon,
   inventory: Inventory2OutlinedIcon,
   shops: StorefrontOutlinedIcon,
   sales: PointOfSaleOutlinedIcon,
@@ -42,16 +39,15 @@ const NAV_ICONS = {
   employees: GroupOutlinedIcon,
   reports: BarChartOutlinedIcon,
   settings: SettingsOutlinedIcon,
-  audit_logs: ShieldOutlinedIcon,
 };
 
 const SUPER_ADMIN_IDS = [
-  'dashboard', 'sales', 'products', 'inventory', 'shops', 'invoice_history', 'purchase_bills',
-  'top_selling', 'damage_management', 'company_returns', 'employees', 'reports', 'settings', 'audit_logs',
+  'dashboard', 'sales', 'inventory', 'shops', 'invoice_history', 'purchase_bills',
+  'top_selling', 'damage_management', 'company_returns', 'employees', 'reports', 'settings',
 ];
 
 const SALES_EMPLOYEE_IDS = [
-  'dashboard', 'sales', 'products', 'inventory', 'shops', 'invoice_history', 'damage_management',
+  'dashboard', 'sales', 'inventory', 'shops', 'invoice_history', 'damage_management',
 ];
 
 export default function Sidebar({

@@ -160,7 +160,6 @@ export default function Dashboard({ setActiveTab, lang = 'bn' }) {
 
   const quickActions = [
     { key: 'sales', icon: <PointOfSaleOutlinedIcon />, primary: true },
-    { key: 'products', icon: <CategoryOutlinedIcon /> },
     { key: 'inventory', icon: <Inventory2OutlinedIcon /> },
     { key: 'top_selling', icon: <LeaderboardOutlinedIcon /> },
     { key: 'damage_management', icon: <AssignmentReturnOutlinedIcon /> },

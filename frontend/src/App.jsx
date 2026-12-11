@@ -8,7 +8,6 @@ import MenuIcon from '@mui/icons-material/Menu';
 import DashboardOutlinedIcon from '@mui/icons-material/DashboardOutlined';
 import PointOfSaleOutlinedIcon from '@mui/icons-material/PointOfSaleOutlined';
 import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
-import CategoryOutlinedIcon from '@mui/icons-material/CategoryOutlined';
 import DarkModeOutlinedIcon from '@mui/icons-material/DarkModeOutlined';
 import LightModeOutlinedIcon from '@mui/icons-material/LightModeOutlined';
 import Sidebar, { SIDEBAR_WIDTH, SIDEBAR_COLLAPSED_WIDTH } from './components/Sidebar';
@@ -18,7 +17,6 @@ import axios from 'axios';
 
 // Page components are code-split and loaded on first visit.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
-const Products = lazy(() => import('./pages/Products'));
 const Inventory = lazy(() => import('./pages/Inventory'));
 const Sales = lazy(() => import('./pages/Sales'));
 const Reports = lazy(() => import('./pages/Reports'));
@@ -31,7 +29,6 @@ const SHOP_TITLE = 'কিয়াম মেটাল / মেসার্স �
 
 const ROUTES = {
   dashboard: '/dashboard',
-  products: '/products',
   inventory: '/inventory',
   shops: '/shops',
   sales: '/sales',
@@ -43,7 +40,6 @@ const ROUTES = {
   employees: '/employees',
   reports: '/reports',
   settings: '/settings',
-  audit_logs: '/audit-logs',
 };
 
 const getTabFromPath = (pathname) => {
@@ -62,7 +58,6 @@ const readStoredThemeMode = () => {
 const BOTTOM_NAV_ITEMS = [
   { value: 'dashboard', icon: <DashboardOutlinedIcon /> },
   { value: 'sales', icon: <PointOfSaleOutlinedIcon /> },
-  { value: 'products', icon: <CategoryOutlinedIcon /> },
   { value: 'inventory', icon: <Inventory2OutlinedIcon /> },
 ];
 
@@ -141,7 +136,6 @@ export default function App() {
     switch (activeTab) {
       case 'dashboard': return <Dashboard setActiveTab={setActiveTab} lang={lang} />;
       case 'sales': return <Sales lang={lang} />;
-      case 'products': return <Products lang={lang} />;
       case 'inventory': return <Inventory lang={lang} />;
       case 'top_selling': return <TopSellingAnalytics lang={lang} />;
       case 'damage_management': return <DamageManagement lang={lang} />;
