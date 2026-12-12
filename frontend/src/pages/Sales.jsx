@@ -82,7 +82,8 @@ export default function Sales({ lang = 'bn' }) {
   const handleQuantityChange = (product_id, delta) => {
     setCart(cart.map(item => {
       if (item.product_id === product_id) {
-        const newQty = item.quantity + delta;
+        const currentQty = parseInt(item.quantity, 10) || 0;
+        const newQty = currentQty + delta;
         if (newQty <= 0) return null;
         if (newQty > item.stock) {
           setAlert({ type: 'error', msg: lang === 'bn' ? 'স্টক সীমা অতিক্রম করেছে।' : 'Stock limit exceeded.' });
@@ -94,11 +95,44 @@ export default function Sales({ lang = 'bn' }) {
     }).filter(Boolean));
   };
 
+  const handleQuantityInput = (product_id, rawValue) => {
+    if (rawValue === '') {
+      setCart(cart.map(item => (item.product_id === product_id ? { ...item, quantity: '' } : item)));
+      return;
+    }
+    const digitsOnly = rawValue.replace(/[^0-9]/g, '');
+    if (digitsOnly === '') return;
+    const parsed = parseInt(digitsOnly, 10);
+    setCart(cart.map(item => {
+      if (item.product_id === product_id) {
+        if (parsed > item.stock) {
+          setAlert({ type: 'error', msg: lang === 'bn' ? 'স্টক সীমা অতিক্রম করেছে।' : 'Stock limit exceeded.' });
+          return { ...item, quantity: item.stock };
+        }
+        return { ...item, quantity: parsed };
+      }
+      return item;
+    }));
+  };
+
+  const handleQuantityBlur = (product_id) => {
+    setCart(cart.map(item => {
+      if (item.product_id === product_id) {
+        const parsed = parseInt(item.quantity, 10);
+        if (!Number.isFinite(parsed) || parsed < 1) {
+          return { ...item, quantity: 1 };
+        }
+        return { ...item, quantity: Math.min(parsed, item.stock) };
+      }
+      return item;
+    }));
+  };
+
   const handleRemoveItem = (product_id) => {
     setCart(cart.filter(item => item.product_id !== product_id));
   };
 
-  const subtotal = cart.reduce((acc, curr) => acc + (curr.quantity * curr.price), 0);
+  const subtotal = cart.reduce((acc, curr) => acc + ((parseInt(curr.quantity, 10) || 0) * curr.price), 0);
   const grandTotal = Math.max(0, subtotal - parseFloat(discount || 0));
 
   // Mousumi Stores Cash Memo Print Function (Exact user template integration)
@@ -277,6 +311,11 @@ export default function Sales({ lang = 'bn' }) {
       return;
     }
 
+    const normalizedCart = cart.map((i) => ({
+      ...i,
+      quantity: Math.max(1, parseInt(i.quantity, 10) || 1)
+    }));
+
     try {
       const shopId = selectedShop ? parseInt(selectedShop, 10) : null;
       const selectedShopObj = shopId ? shops.find((s) => s.id === shopId) : null;
@@ -287,7 +326,7 @@ export default function Sales({ lang = 'bn' }) {
         customer_address: cleanAddress || null,
         payment_method: paymentMethod,
         discount: parseFloat(discount || 0),
-        items: cart.map(i => ({
+        items: normalizedCart.map(i => ({
           product_id: i.product_id,
           quantity: i.quantity,
           unit_price: i.price
@@ -306,7 +345,7 @@ export default function Sales({ lang = 'bn' }) {
         total_amount: res.data.total_amount,
         payment_method: paymentMethod,
         created_at: new Date().toISOString(),
-        items: cart.map(i => ({
+        items: normalizedCart.map(i => ({
           product_id: i.product_id,
           name: i.name,
           sku: i.sku,
@@ -337,7 +376,7 @@ export default function Sales({ lang = 'bn' }) {
   });
 
   const threshold = getLowStockThreshold();
-  const itemCount = cart.reduce((acc, item) => acc + item.quantity, 0);
+  const itemCount = cart.reduce((acc, item) => acc + (parseInt(item.quantity, 10) || 0), 0);
 
   const copy = lang === 'bn'
     ? {
@@ -356,7 +395,7 @@ export default function Sales({ lang = 'bn' }) {
         emptyCatalog: 'কোনো পণ্য পাওয়া যায়নি।',
         each: 'প্রতি পিস',
         pieces: 'পিস',
-        methods: { cash: 'ক্যাশ', card: 'কার্ড', bkash: 'বিকাশ', due: 'বাকি' },
+        methods: { cash: 'ক্যাশ' },
         close: 'বন্ধ করুন',
         historyTitle: 'মেসার্স মৌসুমী স্টোর্স - ইনভয়েস হিস্ট্রি ও ক্যাশমেমো প্রিন্ট',
         colMemo: 'মেমো নং',
@@ -383,7 +422,7 @@ export default function Sales({ lang = 'bn' }) {
         emptyCatalog: 'No products found.',
         each: 'each',
         pieces: 'pcs',
-        methods: { cash: 'Cash', card: 'Card', bkash: 'bKash', due: 'Due' },
+        methods: { cash: 'Cash' },
         close: 'Close',
         historyTitle: 'Invoice History & Cash Memo Print',
         colMemo: 'Memo #',
@@ -395,7 +434,7 @@ export default function Sales({ lang = 'bn' }) {
         printMemo: 'Print Memo',
       };
 
-  const paymentOptions = ['cash', 'card', 'bkash', 'due'];
+  const paymentOptions = ['cash'];
 
   const cartPanelSx = { p: 2.5, borderRadius: 2, minWidth: 0 };
 
@@ -627,9 +666,30 @@ export default function Sales({ lang = 'bn' }) {
                     <IconButton size="small" aria-label="decrease quantity" onClick={() => handleQuantityChange(item.product_id, -1)}>
                       <RemoveIcon fontSize="small" />
                     </IconButton>
-                    <Typography variant="body2" sx={{ minWidth: 28, textAlign: 'center', fontWeight: 500, fontVariantNumeric: 'tabular-nums' }}>
-                      {item.quantity}
-                    </Typography>
+                    <TextField
+                      variant="standard"
+                      size="small"
+                      value={item.quantity}
+                      onChange={(e) => handleQuantityInput(item.product_id, e.target.value)}
+                      onBlur={() => handleQuantityBlur(item.product_id)}
+                      inputProps={{
+                        inputMode: 'numeric',
+                        pattern: '[0-9]*',
+                        'aria-label': 'quantity',
+                        style: {
+                          textAlign: 'center',
+                          fontWeight: 500,
+                          fontSize: '0.875rem',
+                          fontVariantNumeric: 'tabular-nums',
+                          padding: 0,
+                        },
+                      }}
+                      InputProps={{ disableUnderline: true }}
+                      sx={{
+                        width: 44,
+                        '& input::-webkit-outer-spin-button, & input::-webkit-inner-spin-button': { display: 'none' },
+                      }}
+                    />
                     <IconButton size="small" aria-label="increase quantity" onClick={() => handleQuantityChange(item.product_id, 1)}>
                       <AddIcon fontSize="small" />
                     </IconButton>
@@ -637,7 +697,7 @@ export default function Sales({ lang = 'bn' }) {
 
                   <Stack direction="row" alignItems="center" spacing={0.5}>
                     <Typography variant="body2" sx={{ minWidth: 80, textAlign: 'right', fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
-                      {formatTaka(item.quantity * item.price)}
+                      {formatTaka((parseInt(item.quantity, 10) || 0) * item.price)}
                     </Typography>
                     <IconButton size="small" aria-label="remove item" onClick={() => handleRemoveItem(item.product_id)} sx={{ color: 'text.secondary', '&:hover': { color: 'error.main' } }}>
                       <DeleteOutlineIcon fontSize="small" />
