@@ -18,6 +18,7 @@ import axios from 'axios';
 // Page components are code-split and loaded on first visit.
 const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Inventory = lazy(() => import('./pages/Inventory'));
+const ShopsCustomers = lazy(() => import('./pages/ShopsCustomers'));
 const Sales = lazy(() => import('./pages/Sales'));
 const Reports = lazy(() => import('./pages/Reports'));
 const DamageManagement = lazy(() => import('./pages/DamageManagement'));
@@ -137,6 +138,7 @@ export default function App() {
       case 'dashboard': return <Dashboard setActiveTab={setActiveTab} lang={lang} />;
       case 'sales': return <Sales lang={lang} />;
       case 'inventory': return <Inventory lang={lang} />;
+      case 'shops': return <ShopsCustomers lang={lang} />;
       case 'top_selling': return <TopSellingAnalytics lang={lang} />;
       case 'damage_management': return <DamageManagement lang={lang} />;
       case 'reports': return <Reports lang={lang} />;

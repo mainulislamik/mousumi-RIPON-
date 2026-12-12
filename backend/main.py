@@ -17,8 +17,14 @@ class InvoiceItemCreate(BaseModel):
 
 class CustomerCreate(BaseModel):
     name: str
-    phone: str
-    address: str
+    phone: Optional[str] = ""
+    address: Optional[str] = ""
+
+
+class ShopWrite(BaseModel):
+    name: str
+    phone: Optional[str] = ""
+    address: Optional[str] = ""
 
 class InvoiceCreate(BaseModel):
     shop_id: Optional[int] = None
@@ -266,13 +272,87 @@ def update_product(product_id: int, payload: ProductWrite, db: Session = Depends
     db.commit()
     return {"id": product.id, "message": "Product updated successfully"}
 
+def _party_stats(db: Session, fk_column):
+    """Aggregate completed invoice counts, totals, and latest dates per shop/customer id."""
+    rows = (
+        db.query(
+            fk_column.label("party_id"),
+            func.count(models.Invoice.id).label("invoice_count"),
+            func.coalesce(func.sum(models.Invoice.total_amount), 0.0).label("total_spent"),
+            func.max(models.Invoice.created_at).label("last_purchase"),
+        )
+        .filter(fk_column.isnot(None), models.Invoice.status == "completed")
+        .group_by(fk_column)
+        .all()
+    )
+    return {
+        r.party_id: {
+            "invoice_count": int(r.invoice_count or 0),
+            "total_spent": float(r.total_spent or 0.0),
+            "last_purchase": r.last_purchase.isoformat() if r.last_purchase else None,
+        }
+        for r in rows
+    }
+
+
 @app.get("/api/customers")
 def get_customers(search: Optional[str] = None, db: Session = Depends(get_db)):
     q = db.query(models.Customer)
     if search:
         s_str = f"%{search}%"
         q = q.filter((models.Customer.name.ilike(s_str)) | (models.Customer.phone.ilike(s_str)))
-    return q.all()
+    customers = q.order_by(models.Customer.id.desc()).all()
+    stats = _party_stats(db, models.Invoice.customer_id)
+    return [
+        {
+            "id": c.id,
+            "name": c.name or "",
+            "phone": c.phone or "",
+            "address": c.address or "",
+            **stats.get(c.id, {"invoice_count": 0, "total_spent": 0.0, "last_purchase": None}),
+        }
+        for c in customers
+    ]
+
+
+@app.post("/api/customers")
+def create_customer(payload: CustomerCreate, db: Session = Depends(get_db)):
+    name = payload.name.strip()
+    phone = (payload.phone or "").strip() or None
+    address = (payload.address or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Customer name is required.")
+    if phone and db.query(models.Customer).filter(models.Customer.phone == phone).first():
+        raise HTTPException(status_code=409, detail="A customer with this phone number already exists.")
+    customer = models.Customer(name=name, phone=phone, address=address)
+    db.add(customer)
+    db.commit()
+    db.refresh(customer)
+    return {"id": customer.id, "message": "Customer created successfully"}
+
+
+@app.put("/api/customers/{customer_id}")
+def update_customer(customer_id: int, payload: CustomerCreate, db: Session = Depends(get_db)):
+    customer = db.query(models.Customer).filter(models.Customer.id == customer_id).first()
+    if not customer:
+        raise HTTPException(status_code=404, detail="Customer not found.")
+    name = payload.name.strip()
+    phone = (payload.phone or "").strip() or None
+    address = (payload.address or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Customer name is required.")
+    if phone:
+        clash = db.query(models.Customer).filter(
+            models.Customer.phone == phone, models.Customer.id != customer_id
+        ).first()
+        if clash:
+            raise HTTPException(status_code=409, detail="A customer with this phone number already exists.")
+    customer.name = name
+    customer.phone = phone
+    customer.address = address
+    db.commit()
+    return {"id": customer.id, "message": "Customer updated successfully"}
+
 
 @app.get("/api/shops")
 def get_shops(search: Optional[str] = None, db: Session = Depends(get_db)):
@@ -280,7 +360,47 @@ def get_shops(search: Optional[str] = None, db: Session = Depends(get_db)):
     if search:
         s_str = f"%{search}%"
         q = q.filter((models.Shop.name.ilike(s_str)) | (models.Shop.phone.ilike(s_str)))
-    return q.all()
+    shops = q.order_by(models.Shop.id.desc()).all()
+    stats = _party_stats(db, models.Invoice.shop_id)
+    return [
+        {
+            "id": s.id,
+            "name": s.name or "",
+            "phone": s.phone or "",
+            "address": s.address or "",
+            **stats.get(s.id, {"invoice_count": 0, "total_spent": 0.0, "last_purchase": None}),
+        }
+        for s in shops
+    ]
+
+
+@app.post("/api/shops")
+def create_shop(payload: ShopWrite, db: Session = Depends(get_db)):
+    name = payload.name.strip()
+    phone = (payload.phone or "").strip()
+    address = (payload.address or "").strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Shop name is required.")
+    shop = models.Shop(name=name, phone=phone, address=address)
+    db.add(shop)
+    db.commit()
+    db.refresh(shop)
+    return {"id": shop.id, "message": "Shop created successfully"}
+
+
+@app.put("/api/shops/{shop_id}")
+def update_shop(shop_id: int, payload: ShopWrite, db: Session = Depends(get_db)):
+    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+    if not shop:
+        raise HTTPException(status_code=404, detail="Shop not found.")
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Shop name is required.")
+    shop.name = name
+    shop.phone = (payload.phone or "").strip()
+    shop.address = (payload.address or "").strip()
+    db.commit()
+    return {"id": shop.id, "message": "Shop updated successfully"}
 
 @app.post("/api/damage/return-entry")
 def create_damage_return(
@@ -485,6 +605,15 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
                 customer.name = cust_name
             if cust_address and not customer.address:
                 customer.address = cust_address
+        customer_id = customer.id
+    elif cust_name and not shop:
+        customer = models.Customer(
+            name=cust_name,
+            phone=None,
+            address=cust_address,
+        )
+        db.add(customer)
+        db.flush()
         customer_id = customer.id
 
     subtotal = sum(item.quantity * item.unit_price for item in payload.items)
