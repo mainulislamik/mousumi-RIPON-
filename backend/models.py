@@ -29,16 +29,28 @@ class Shop(Base):
     invoices = relationship("Invoice", back_populates="shop")
     damage_returns = relationship("DamageReturn", back_populates="shop")
 
+class Customer(Base):
+    __tablename__ = "customers"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, index=True)
+    phone = Column(String, unique=True, index=True)
+    address = Column(String)
+
+    invoices = relationship("Invoice", back_populates="customer")
+
 class Invoice(Base):
     __tablename__ = "invoices"
 
     id = Column(Integer, primary_key=True, index=True)
-    shop_id = Column(Integer, ForeignKey("shops.id"))
+    shop_id = Column(Integer, ForeignKey("shops.id"), nullable=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     total_amount = Column(Float, default=0.0)
     status = Column(String, default="completed") # completed, cancelled, returned
     created_at = Column(DateTime, default=datetime.utcnow)
 
     shop = relationship("Shop", back_populates="invoices")
+    customer = relationship("Customer", back_populates="invoices")
     items = relationship("InvoiceItem", back_populates="invoice", cascade="all, delete-orphan")
 
 class InvoiceItem(Base):

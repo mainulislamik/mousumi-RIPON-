@@ -1,9 +1,9 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import {
   Box, Typography, Paper, Button, TextField, Alert, Card, CardActionArea, CardContent,
   IconButton, Divider, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
   FormControl, InputLabel, Select, MenuItem, ToggleButton, ToggleButtonGroup,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, useTheme, useMediaQuery, Tooltip
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -13,6 +13,8 @@ import SearchIcon from '@mui/icons-material/Search';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
+import ViewModuleOutlinedIcon from '@mui/icons-material/ViewModuleOutlined';
 import axios from 'axios';
 import { translations } from '../translations';
 import StockStatusBadge from '../components/StockStatusBadge';
@@ -20,6 +22,8 @@ import { formatTaka, formatNumber } from '../lib/format';
 import { getLowStockThreshold, stockStatus } from '../lib/stock';
 
 export default function Sales({ lang = 'bn' }) {
+  const theme = useTheme();
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [shops, setShops] = useState([]);
   const [products, setProducts] = useState([]);
   const [invoices, setInvoices] = useState([]);
@@ -30,6 +34,7 @@ export default function Sales({ lang = 'bn' }) {
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [alert, setAlert] = useState({ type: '', msg: '' });
   const [historyOpen, setHistoryOpen] = useState(false);
+  const [view, setView] = useState(() => localStorage.getItem('sales_view') || (isMobile ? 'table' : 'grid'));
 
   const t = (key) => translations[lang]?.[key] || translations['en']?.[key] || key;
 
@@ -342,6 +347,8 @@ export default function Sales({ lang = 'bn' }) {
         colAction: 'অ্যাকশন',
         noInvoice: 'কোনো ইনভয়েস পাওয়া যায়নি।',
         printMemo: 'মেমো প্রিন্ট',
+        gridView: 'গ্রিড ভিউ',
+        tableView: 'লিস্ট ভিউ',
       }
     : {
         history: 'Invoice History & Memo Print',
@@ -369,6 +376,8 @@ export default function Sales({ lang = 'bn' }) {
         colAction: 'Action',
         noInvoice: 'No invoices found.',
         printMemo: 'Print Memo',
+        gridView: 'Grid View',
+        tableView: 'List View',
       };
 
   const paymentOptions = ['cash', 'card', 'bkash', 'due'];
@@ -420,7 +429,27 @@ export default function Sales({ lang = 'bn' }) {
             spacing={2}
             sx={{ mb: 2.5 }}
           >
-            <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem' }}>{copy.catalog}</Typography>
+            <Stack direction="row" alignItems="center" spacing={1}>
+              <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem' }}>{copy.catalog}</Typography>
+              <Tooltip title={view === 'grid' ? copy.tableView : copy.gridView}>
+                <IconButton
+                  size="small"
+                  onClick={() =>
+                    setView((v) => {
+                      const next = v === 'grid' ? 'table' : 'grid';
+                      localStorage.setItem('sales_view', next);
+                      return next;
+                    })
+                  }
+                  aria-label={view === 'grid' ? copy.tableView : copy.gridView}
+                  sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 0.5 }}
+                >
+                  {view === 'grid'
+                    ? <TableRowsOutlinedIcon fontSize="small" />
+                    : <ViewModuleOutlinedIcon fontSize="small" />}
+                </IconButton>
+              </Tooltip>
+            </Stack>
             <TextField
               size="small"
               placeholder={copy.search}
@@ -435,21 +464,36 @@ export default function Sales({ lang = 'bn' }) {
 
           <Box
             sx={{
-              display: 'grid',
-              gridTemplateColumns: 'repeat(auto-fill, minmax(176px, 1fr))',
+              display: view === 'grid' ? 'grid' : 'block',
+              gridTemplateColumns: view === 'grid' ? 'repeat(auto-fill, minmax(176px, 1fr))' : 'none',
               gap: 1.5,
               alignContent: 'start',
-              maxHeight: { lg: 'calc(100vh - 264px)' },
+              maxHeight: { lg: 'calc(100vh - 350px)' },
               overflowY: { lg: 'auto' },
               pr: { lg: 0.5 },
               pb: 0.5,
             }}
           >
+            {/* Customer Form Area */}
+            <Box sx={{ mb: 2, p: 2, bgcolor: 'background.paper', borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
+               <Typography variant="subtitle1" sx={{ mb: 1.5, fontWeight: 600 }}>{lang === 'bn' ? 'কাস্টমার তথ্য' : 'Customer Info'}</Typography>
+               <Stack spacing={1.5}>
+                 <Autocomplete
+                   freeSolo
+                   options={[]} // Need backend integration here
+                   renderInput={(params) => <TextField {...params} label={lang === 'bn' ? 'ফোন নম্বর' : 'Phone'} />}
+                 />
+                 <TextField label={lang === 'bn' ? 'নাম' : 'Name'} fullWidth />
+                 <TextField label={lang === 'bn' ? 'ঠিকানা' : 'Address'} fullWidth />
+               </Stack>
+            </Box>
+            
+            {/* Product Grid/Table */}
             {filteredProducts.length === 0 ? (
-              <Typography sx={{ gridColumn: '1 / -1', py: 6, textAlign: 'center', color: 'text.secondary' }}>
+              <Typography sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
                 {copy.emptyCatalog}
               </Typography>
-            ) : (
+            ) : view === 'grid' ? (
               filteredProducts.map((prod) => {
                 const status = stockStatus(prod.sellable_stock, threshold);
                 const out = status === 'out';
@@ -484,6 +528,46 @@ export default function Sales({ lang = 'bn' }) {
                   </Card>
                 );
               })
+            ) : (
+              <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>
+                <Table size="small">
+                  <TableHead>
+                    <TableRow>
+                      <TableCell>{lang === 'bn' ? 'পণ্যের নাম' : 'Product'}</TableCell>
+                      <TableCell>{lang === 'bn' ? 'কোড' : 'SKU'}</TableCell>
+                      <TableCell align="right">{lang === 'bn' ? 'মূল্য' : 'Price'}</TableCell>
+                      <TableCell align="right">{lang === 'bn' ? 'স্টক' : 'Stock'}</TableCell>
+                      <TableCell align="center">{lang === 'bn' ? 'অ্যাকশন' : 'Action'}</TableCell>
+                    </TableRow>
+                  </TableHead>
+                  <TableBody>
+                    {filteredProducts.map((prod) => {
+                      const status = stockStatus(prod.sellable_stock, threshold);
+                      const out = status === 'out';
+                      return (
+                        <TableRow key={prod.id} sx={{ opacity: out ? 0.6 : 1 }}>
+                          <TableCell sx={{ fontWeight: 600 }}>{prod.name}</TableCell>
+                          <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.875rem' }}>{prod.sku}</TableCell>
+                          <TableCell align="right">{formatTaka(prod.price || 2500)}</TableCell>
+                          <TableCell align="right">
+                            {formatNumber(prod.sellable_stock)}
+                          </TableCell>
+                          <TableCell align="center">
+                            <Button
+                              variant="contained"
+                              size="small"
+                              onClick={() => handleAddToCart(prod)}
+                              disabled={out}
+                            >
+                              {lang === 'bn' ? 'কার্ট' : 'Add'}
+                            </Button>
+                          </TableCell>
+                        </TableRow>
+                      );
+                    })}
+                  </TableBody>
+                </Table>
+              </TableContainer>
             )}
           </Box>
         </Paper>

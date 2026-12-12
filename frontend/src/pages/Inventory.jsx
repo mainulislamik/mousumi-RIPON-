@@ -12,13 +12,14 @@ import Inventory2OutlinedIcon from '@mui/icons-material/Inventory2Outlined';
 import SearchIcon from '@mui/icons-material/Search';
 import ViewModuleOutlinedIcon from '@mui/icons-material/ViewModuleOutlined';
 import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
+import CloseIcon from '@mui/icons-material/Close';
 import axios from 'axios';
 import { translations } from '../translations';
 import StockStatusBadge from '../components/StockStatusBadge';
 import { formatNumber, formatTaka } from '../lib/format';
 import { getLowStockThreshold, stockStatus, STOCK_STATUS_TONES } from '../lib/stock';
 
-const EMPTY_FORM = { name: '', sku: '', sellable_stock: '0', price: '0', cost: '0' };
+const EMPTY_FORM = { name: '', sku: '', sellable_stock: '0', cost: '0' };
 
 const codeSx = {
   fontFamily: 'monospace',
@@ -43,7 +44,7 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
     if (!state.open) return;
     const p = state.product;
     setForm(p
-      ? { name: p.name, sku: p.sku, sellable_stock: String(p.sellable_stock), price: String(p.price), cost: String(p.cost) }
+      ? { name: p.name, sku: p.sku, sellable_stock: String(p.sellable_stock), cost: String(p.cost) }
       : EMPTY_FORM);
     setError('');
   }, [state.open, state.product]);
@@ -54,19 +55,18 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
     const name = form.name.trim();
     const sku = form.sku.trim();
     const stock = Number(form.sellable_stock);
-    const price = Number(form.price);
     const cost = Number(form.cost);
 
     if (!name || !sku) {
       setError(copy.required);
       return;
     }
-    if ([stock, price, cost].some((n) => !Number.isFinite(n) || n < 0)) {
+    if ([stock, cost].some((n) => !Number.isFinite(n) || n < 0)) {
       setError(copy.invalidNumber);
       return;
     }
 
-    const payload = { name, sku, sellable_stock: Math.trunc(stock), price, cost };
+    const payload = { name, sku, sellable_stock: Math.trunc(stock), cost, price: cost };
     setSaving(true);
     setError('');
     try {
@@ -94,10 +94,13 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
       fullScreen={fullScreen}
       PaperProps={{ sx: { backgroundImage: 'none', borderRadius: fullScreen ? 0 : 3 } }}
     >
-      <DialogTitle sx={{ fontWeight: 600, pb: 1 }}>
-        {editing ? copy.editProduct : copy.addProduct}
+      <DialogTitle sx={{ fontWeight: 600, pb: 1, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+        <span>{editing ? copy.editProduct : copy.addProduct}</span>
+        <IconButton onClick={onClose} disabled={saving} size="small" edge="end" aria-label={copy.cancel}>
+          <CloseIcon fontSize="small" />
+        </IconButton>
       </DialogTitle>
-      <DialogContent>
+      <DialogContent dividers={fullScreen}>
         <Stack spacing={2} sx={{ pt: 1 }}>
           {error && <Alert severity="error" variant="outlined">{error}</Alert>}
           <TextField
@@ -115,7 +118,7 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
             required
             fullWidth
           />
-          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(3, minmax(0, 1fr))' }, gap: 2 }}>
+          <Box sx={{ display: 'grid', gridTemplateColumns: { xs: '1fr', sm: 'repeat(2, minmax(0, 1fr))' }, gap: 2 }}>
             <TextField
               label={copy.stockLabel}
               type="number"
@@ -130,21 +133,14 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
               onChange={update('cost')}
               inputProps={{ min: 0, step: '0.01' }}
             />
-            <TextField
-              label={copy.sellPrice}
-              type="number"
-              value={form.price}
-              onChange={update('price')}
-              inputProps={{ min: 0, step: '0.01' }}
-            />
           </Box>
         </Stack>
       </DialogContent>
-      <DialogActions sx={{ px: 3, pb: 2.5 }}>
+      <DialogActions sx={{ px: 3, py: 2, borderTop: fullScreen ? 1 : 0, borderColor: 'divider' }}>
         <Button onClick={onClose} disabled={saving} color="inherit" sx={{ fontWeight: 500 }}>
           {copy.cancel}
         </Button>
-        <Button variant="contained" onClick={save} disabled={saving} sx={{ fontWeight: 600 }}>
+        <Button variant="contained" onClick={save} disabled={saving} sx={{ fontWeight: 600, minWidth: 100 }}>
           {copy.save}
         </Button>
       </DialogActions>
@@ -154,12 +150,13 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
 
 export default function Inventory({ lang = 'bn' }) {
   const theme = useTheme();
-  const fullScreenDialog = useMediaQuery(theme.breakpoints.down('sm'));
+  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
+  const fullScreenDialog = isMobile;
   const [products, setProducts] = useState([]);
   const [loadFailed, setLoadFailed] = useState(false);
   const [tab, setTab] = useState('all');
   const [search, setSearch] = useState('');
-  const [view, setView] = useState('grid');
+  const [view, setView] = useState(() => localStorage.getItem('inventory_view') || 'table');
   const [dialog, setDialog] = useState({ open: false, product: null });
 
   const t = (key) => translations[lang]?.[key] || translations.en?.[key] || key;
@@ -213,7 +210,7 @@ export default function Inventory({ lang = 'bn' }) {
         sellable: 'মোট বিক্রয়যোগ্য স্টক',
         damaged: 'মোট ড্যামেজ স্টক',
         level: 'স্টক লেভেল',
-        search: 'পণ্য বা SKU দিয়ে খুঁজুন',
+        search: 'পণ্য বা কোড (SKU) দিয়ে খুঁজুন',
         all: 'সব',
         in: 'স্টকে আছে',
         low: 'স্টক কম',
@@ -224,8 +221,8 @@ export default function Inventory({ lang = 'bn' }) {
         addProduct: 'পণ্য যোগ করুন',
         editProduct: 'পণ্য সম্পাদনা',
         edit: 'সম্পাদনা',
-        unitPrice: 'একক দাম (ক্রয়)',
-        sellPrice: 'বিক্রয় দাম',
+        unitPrice: 'দাম',
+        sellPrice: '',
         stockLabel: 'বিক্রয়যোগ্য স্টক',
         available: 'বিক্রয়যোগ্য',
         damagedCount: (n) => `${formatNumber(n)} টি ড্যামেজ`,
@@ -254,8 +251,8 @@ export default function Inventory({ lang = 'bn' }) {
         addProduct: 'Add product',
         editProduct: 'Edit product',
         edit: 'Edit',
-        unitPrice: 'Unit price (cost)',
-        sellPrice: 'Selling price',
+        unitPrice: 'Price',
+        sellPrice: '',
         stockLabel: 'Sellable stock',
         available: 'Available',
         damagedCount: (n) => `${formatNumber(n)} damaged`,
@@ -313,7 +310,13 @@ export default function Inventory({ lang = 'bn' }) {
         <Stack direction="row" spacing={1} sx={{ alignSelf: { xs: 'stretch', sm: 'center' } }}>
           <Tooltip title={view === 'grid' ? copy.tableView : copy.gridView}>
             <IconButton
-              onClick={() => setView((v) => (v === 'grid' ? 'table' : 'grid'))}
+              onClick={() =>
+                setView((v) => {
+                  const next = v === 'grid' ? 'table' : 'grid';
+                  localStorage.setItem('inventory_view', next);
+                  return next;
+                })
+              }
               aria-label={view === 'grid' ? copy.tableView : copy.gridView}
               sx={{ border: 1, borderColor: 'divider', borderRadius: 2 }}
             >
@@ -451,10 +454,6 @@ export default function Inventory({ lang = 'bn' }) {
                     <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>{copy.unitPrice}</Typography>
                     <Typography sx={figureSx}>{formatTaka(p.cost)}</Typography>
                   </Box>
-                  <Box sx={{ textAlign: 'right' }}>
-                    <Typography variant="caption" sx={{ display: 'block', color: 'text.secondary' }}>{copy.sellPrice}</Typography>
-                    <Typography sx={figureSx}>{formatTaka(p.price)}</Typography>
-                  </Box>
                 </Box>
 
                 <Box sx={{ mt: 'auto', pt: 2, borderTop: 1, borderColor: 'divider' }}>
@@ -481,6 +480,57 @@ export default function Inventory({ lang = 'bn' }) {
             );
           })}
         </Box>
+      ) : isMobile ? (
+        <Stack spacing={1.5} sx={{ mt: 3 }}>
+          {visibleRows.length === 0 && (
+            <Paper variant="outlined" sx={{ p: 4, textAlign: 'center', color: 'text.secondary', borderRadius: 2 }}>
+              {copy.empty}
+            </Paper>
+          )}
+          {visibleRows.map((p) => (
+            <Paper
+              key={p.id}
+              variant="outlined"
+              sx={{
+                p: 2,
+                borderRadius: 2,
+                display: 'flex',
+                alignItems: 'center',
+                justify: 'space-between',
+                gap: 1.5,
+                backgroundImage: 'none',
+              }}
+            >
+              <Box sx={{ minWidth: 0, flex: 1 }}>
+                <Stack direction="row" alignItems="center" spacing={1} sx={{ mb: 0.5 }}>
+                  <Typography variant="subtitle2" noWrap sx={{ fontWeight: 600, color: 'text.primary' }}>
+                    {p.name}
+                  </Typography>
+                  <StockStatusBadge status={p.status} lang={lang} />
+                </Stack>
+                <Stack direction="row" alignItems="center" spacing={1.5} flexWrap="wrap">
+                  <Box component="code" sx={codeSx}>{p.sku}</Box>
+                  <Typography variant="body2" sx={{ color: 'text.secondary', fontWeight: 500 }}>
+                    {formatTaka(p.cost)}
+                  </Typography>
+                </Stack>
+              </Box>
+              <Stack direction="row" alignItems="center" spacing={1} sx={{ flexShrink: 0 }}>
+                <Box sx={{ textAlign: 'right' }}>
+                  <Typography variant="subtitle2" sx={{ fontWeight: 700, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+                    {formatNumber(p.sellable_stock)} {t('pcs')}
+                  </Typography>
+                  {p.damaged_stock > 0 && (
+                    <Typography variant="caption" sx={{ color: 'error.main', display: 'block', fontWeight: 500 }}>
+                      {formatNumber(p.damaged_stock)} ড্যামেজ
+                    </Typography>
+                  )}
+                </Box>
+                {editButton(p)}
+              </Stack>
+            </Paper>
+          ))}
+        </Stack>
       ) : (
         <Paper variant="outlined" sx={{ mt: 3, p: { xs: 1, sm: 2 }, borderRadius: 2, minWidth: 0, backgroundImage: 'none' }}>
           <TableContainer>
@@ -490,7 +540,6 @@ export default function Inventory({ lang = 'bn' }) {
                   <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('product_name')}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('sku')}</TableCell>
                   <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>{copy.unitPrice}</TableCell>
-                  <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>{copy.sellPrice}</TableCell>
                   <TableCell sx={{ color: 'text.secondary', fontWeight: 500, minWidth: 200 }}>{copy.level}</TableCell>
                   <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('damaged_stock')}</TableCell>
                   <TableCell align="right" sx={{ color: 'text.secondary', fontWeight: 500 }}>{t('status')}</TableCell>
@@ -510,7 +559,6 @@ export default function Inventory({ lang = 'bn' }) {
                       <TableCell sx={{ fontWeight: 500, color: 'text.primary' }}>{p.name}</TableCell>
                       <TableCell><Box component="code" sx={codeSx}>{p.sku}</Box></TableCell>
                       <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.secondary' }}>{formatTaka(p.cost)}</TableCell>
-                      <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums', color: 'text.primary', fontWeight: 600 }}>{formatTaka(p.price)}</TableCell>
                       <TableCell>
                         <Stack direction="row" alignItems="center" spacing={2}>
                           <LinearProgress

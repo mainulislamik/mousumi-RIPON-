@@ -7,8 +7,21 @@ services:
     restart: always
     ports:
       - "172.17.0.1:8096:8000"
+    depends_on:
+      - db
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@db:5432/stockmanagement
+
+  db:
+    image: postgres:15
+    container_name: stockmanagement-db
+    restart: always
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: stockmanagement
     volumes:
-      - ./backend/stockmanagement.db:/app/stockmanagement.db
+      - postgres_data:/var/lib/postgresql/data
 
   frontend:
     build: ./frontend
@@ -18,3 +31,6 @@ services:
       - "172.17.0.1:3096:80"
     depends_on:
       - backend
+
+volumes:
+  postgres_data:

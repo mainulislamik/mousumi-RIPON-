@@ -15,8 +15,16 @@ class InvoiceItemCreate(BaseModel):
     quantity: int
     unit_price: float
 
+class CustomerCreate(BaseModel):
+    name: str
+    phone: str
+    address: str
+
 class InvoiceCreate(BaseModel):
-    shop_id: int
+    shop_id: Optional[int] = None
+    customer_name: Optional[str] = None
+    customer_phone: Optional[str] = None
+    customer_address: Optional[str] = None
     payment_method: str = "cash"
     discount: float = 0.0
     items: List[InvoiceItemCreate]
@@ -245,6 +253,14 @@ def update_product(product_id: int, payload: ProductWrite, db: Session = Depends
     db.commit()
     return {"id": product.id, "message": "Product updated successfully"}
 
+@app.get("/api/customers")
+def get_customers(search: Optional[str] = None, db: Session = Depends(get_db)):
+    q = db.query(models.Customer)
+    if search:
+        s_str = f"%{search}%"
+        q = q.filter((models.Customer.name.ilike(s_str)) | (models.Customer.phone.ilike(s_str)))
+    return q.all()
+
 @app.get("/api/shops")
 def get_shops(search: Optional[str] = None, db: Session = Depends(get_db)):
     q = db.query(models.Shop)
@@ -415,9 +431,22 @@ def get_audit_logs(db: Session = Depends(get_db)):
 
 @app.post("/api/invoices")
 def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
-    shop = db.query(models.Shop).filter(models.Shop.id == payload.shop_id).first()
-    if not shop:
-        raise HTTPException(status_code=404, detail="Shop not found.")
+    customer_id = None
+    if payload.customer_phone:
+        customer = db.query(models.Customer).filter(models.Customer.phone == payload.customer_phone).first()
+        if not customer:
+            customer = models.Customer(name=payload.customer_name or "Unknown", phone=payload.customer_phone, address=payload.customer_address or "")
+            db.add(customer)
+            db.commit()
+            db.refresh(customer)
+        customer_id = customer.id
+    
+    shop = None
+    if payload.shop_id:
+        shop = db.query(models.Shop).filter(models.Shop.id == payload.shop_id).first()
+        if not shop:
+            raise HTTPException(status_code=404, detail="Shop not found.")
+            
     if not payload.items:
         raise HTTPException(status_code=400, detail="Cart is empty.")
     
@@ -426,6 +455,7 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
     
     invoice = models.Invoice(
         shop_id=payload.shop_id,
+        customer_id=customer_id,
         total_amount=total_amount,
         status="completed"
     )

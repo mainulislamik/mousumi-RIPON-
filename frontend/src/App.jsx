@@ -169,7 +169,7 @@ export default function App() {
           color="inherit"
           elevation={0}
           sx={{
-            zIndex: 1300,
+            zIndex: (theme) => theme.zIndex.appBar,
             left: { xs: 0, md: sidebarWidth },
             right: 0,
             bgcolor: 'background.paper',
@@ -282,7 +282,7 @@ export default function App() {
             left: 0,
             right: 0,
             width: '100%',
-            zIndex: 1400,
+            zIndex: (theme) => theme.zIndex.appBar,
             bgcolor: 'background.paper',
             borderTop: 1,
             borderColor: 'divider',

@@ -129,10 +129,10 @@ export default function Sidebar({
         {!isCollapsed && (
           <Box sx={{ minWidth: 0 }}>
             <Typography sx={{ fontWeight: 600, fontSize: '1rem', lineHeight: 1.3 }} noWrap>
-              Stock Management
+              {lang === 'bn' ? 'স্টক ম্যানেজমেন্ট' : 'Stock Management'}
             </Typography>
             <Typography variant="caption" color="text.secondary" component="div" noWrap>
-              Inventory &amp; billing
+              {lang === 'bn' ? 'ইনভেন্টরি ও বিলিং' : 'Inventory & billing'}
             </Typography>
           </Box>
         )}
@@ -168,8 +168,8 @@ export default function Sidebar({
               label={t('role') || 'Role'}
               onChange={(e) => setRole(e.target.value)}
             >
-              <MenuItem value="Super Admin">{lang === 'bn' ? 'সুপার এডমিন (Super Admin)' : 'Super Admin'}</MenuItem>
-              <MenuItem value="Sales Employee">{lang === 'bn' ? 'সেলস কর্মী (Sales Employee)' : 'Sales Employee'}</MenuItem>
+              <MenuItem value="Super Admin">{lang === 'bn' ? 'সুপার এডমিন' : 'Super Admin'}</MenuItem>
+              <MenuItem value="Sales Employee">{lang === 'bn' ? 'সেলস কর্মী' : 'Sales Employee'}</MenuItem>
             </Select>
           </FormControl>
         </Box>
