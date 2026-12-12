@@ -25,6 +25,7 @@ export default function DamageManagement() {
 
   // Company Return Form
   const [dispatchForm, setDispatchForm] = useState({
+    company_name: '',
     product_id: '',
     quantity_sent: 1,
     reference_no: '',
@@ -70,7 +71,7 @@ export default function DamageManagement() {
     try {
       const res = await axios.post('/api/damage/dispatch-company', null, { params: dispatchForm });
       setAlert({ type: 'success', msg: `Dispatched to company successfully. Remaining Damaged Stock: ${res.data.remaining_damaged_stock}` });
-      setDispatchForm({ ...dispatchForm, quantity_sent: 1, reference_no: '', remarks: '' });
+      setDispatchForm({ ...dispatchForm, company_name: '', quantity_sent: 1, reference_no: '', remarks: '' });
       loadData();
     } catch (err) {
       setAlert({ type: 'error', msg: err.response?.data?.detail || "Failed to dispatch" });
@@ -226,6 +227,16 @@ export default function DamageManagement() {
           <Box component="form" onSubmit={handleDispatchSubmit}>
             <Grid container spacing={3}>
               <Grid item xs={12} md={6}>
+                <TextField
+                  fullWidth
+                  size="small"
+                  label="Supplier / Company Name"
+                  required
+                  value={dispatchForm.company_name}
+                  onChange={(e) => setDispatchForm({ ...dispatchForm, company_name: e.target.value })}
+                />
+              </Grid>
+              <Grid item xs={12} md={6}>
 
                 <FormControl fullWidth size="small" required>
                   <InputLabel>Select Damaged Product</InputLabel>
@@ -356,7 +367,7 @@ export default function DamageManagement() {
                     ) : (
                       reports.returns_history?.map((r, idx) => (
                         <TableRow key={idx}>
-                          <TableCell>{new Date(r.created_at).toLocaleDateString()}</TableCell>
+                          <TableCell>{new Date(r.return_date || r.created_at).toLocaleDateString()}</TableCell>
                           <TableCell sx={{ fontWeight: 600 }}>{r.shop_name}</TableCell>
                           <TableCell>{r.product_name}</TableCell>
                           <TableCell align="right" sx={{ fontWeight: 700, color: '#b91c1c' }}>{r.damaged_quantity}</TableCell>
@@ -390,7 +401,7 @@ export default function DamageManagement() {
                     ) : (
                       reports.dispatches_history?.map((d, idx) => (
                         <TableRow key={idx}>
-                          <TableCell>{new Date(d.created_at).toLocaleDateString()}</TableCell>
+                          <TableCell>{new Date(d.dispatch_date || d.created_at).toLocaleDateString()}</TableCell>
                           <TableCell sx={{ fontWeight: 600 }}>{d.company_name}</TableCell>
                           <TableCell>{d.product_name}</TableCell>
                           <TableCell align="right" sx={{ fontWeight: 700, color: '#0369a1' }}>{d.quantity_sent}</TableCell>

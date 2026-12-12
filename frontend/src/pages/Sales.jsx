@@ -1,6 +1,6 @@
 import React, { useState, useEffect, useMemo } from 'react';
 import {
-  Box, Typography, Paper, Button, TextField, Alert, Card, CardActionArea, CardContent,
+  Autocomplete, Box, Typography, Paper, Button, TextField, Alert, Card, CardActionArea, CardContent,
   IconButton, Divider, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
   FormControl, InputLabel, Select, MenuItem, ToggleButton, ToggleButtonGroup,
   Table, TableBody, TableCell, TableContainer, TableHead, TableRow, useTheme, useMediaQuery, Tooltip
@@ -25,9 +25,13 @@ export default function Sales({ lang = 'bn' }) {
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [shops, setShops] = useState([]);
+  const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
   const [invoices, setInvoices] = useState([]);
   const [selectedShop, setSelectedShop] = useState('');
+  const [customerPhone, setCustomerPhone] = useState('');
+  const [customerName, setCustomerName] = useState('');
+  const [customerAddress, setCustomerAddress] = useState('');
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState([]);
   const [discount, setDiscount] = useState(0);
@@ -44,12 +48,14 @@ export default function Sales({ lang = 'bn' }) {
 
   const fetchData = async () => {
     try {
-      const [shopsRes, prodRes, invRes] = await Promise.all([
+      const [shopsRes, prodRes, invRes, custRes] = await Promise.all([
         axios.get('/api/shops'),
         axios.get('/api/damage/products'),
-        axios.get('/api/invoices')
+        axios.get('/api/invoices'),
+        axios.get('/api/customers').catch(() => ({ data: [] }))
       ]);
       setShops(shopsRes.data);
+      setCustomers(custRes.data || []);
       const prodsWithPrice = prodRes.data.map(p => ({
         ...p,
         price: p.price || 2500
@@ -260,8 +266,15 @@ export default function Sales({ lang = 'bn' }) {
   };
 
   const handleCompleteSale = async () => {
-    if (!selectedShop) {
-      setAlert({ type: 'error', msg: lang === 'bn' ? 'দোকান / ক্রেতা নির্বাচন করুন।' : 'Please select a shop/customer.' });
+    const cleanPhone = customerPhone.trim();
+    const cleanName = customerName.trim();
+    const cleanAddress = customerAddress.trim();
+
+    if (!selectedShop && !cleanPhone && !cleanName) {
+      setAlert({
+        type: 'error',
+        msg: lang === 'bn' ? 'দোকান নির্বাচন করুন অথবা ক্রেতার নাম/ফোন দিন।' : 'Please select a shop or enter customer name/phone.'
+      });
       return;
     }
     if (cart.length === 0) {
@@ -270,8 +283,13 @@ export default function Sales({ lang = 'bn' }) {
     }
 
     try {
+      const shopId = selectedShop ? parseInt(selectedShop, 10) : null;
+      const selectedShopObj = shopId ? shops.find((s) => s.id === shopId) : null;
       const payload = {
-        shop_id: parseInt(selectedShop),
+        shop_id: shopId,
+        customer_name: cleanName || null,
+        customer_phone: cleanPhone || null,
+        customer_address: cleanAddress || null,
         payment_method: paymentMethod,
         discount: parseFloat(discount || 0),
         items: cart.map(i => ({
@@ -283,10 +301,13 @@ export default function Sales({ lang = 'bn' }) {
 
       const res = await axios.post('/api/invoices', payload);
       setAlert({ type: 'success', msg: lang === 'bn' ? 'বিল ও বিক্রি সফলভাবে সম্পন্ন হয়েছে!' : 'Sale completed & invoice generated successfully!' });
-      
+
       const newInv = {
         id: res.data.invoice_id,
-        shop_id: parseInt(selectedShop),
+        shop_id: shopId,
+        shop_name: selectedShopObj?.name || cleanName || 'সাধারণ ক্রেতা',
+        shop_phone: selectedShopObj?.phone || cleanPhone || '',
+        shop_address: selectedShopObj?.address || cleanAddress || '',
         total_amount: res.data.total_amount,
         payment_method: paymentMethod,
         created_at: new Date().toISOString(),
@@ -304,6 +325,9 @@ export default function Sales({ lang = 'bn' }) {
 
       setCart([]);
       setSelectedShop('');
+      setCustomerPhone('');
+      setCustomerName('');
+      setCustomerAddress('');
       setDiscount(0);
       fetchData();
     } catch (err) {
@@ -474,20 +498,6 @@ export default function Sales({ lang = 'bn' }) {
               pb: 0.5,
             }}
           >
-            {/* Customer Form Area */}
-            <Box sx={{ mb: 2, p: 2, bgcolor: 'background.paper', borderRadius: 2, border: '1px solid', borderColor: 'divider' }}>
-               <Typography variant="subtitle1" sx={{ mb: 1.5, fontWeight: 600 }}>{lang === 'bn' ? 'কাস্টমার তথ্য' : 'Customer Info'}</Typography>
-               <Stack spacing={1.5}>
-                 <Autocomplete
-                   freeSolo
-                   options={[]} // Need backend integration here
-                   renderInput={(params) => <TextField {...params} label={lang === 'bn' ? 'ফোন নম্বর' : 'Phone'} />}
-                 />
-                 <TextField label={lang === 'bn' ? 'নাম' : 'Name'} fullWidth />
-                 <TextField label={lang === 'bn' ? 'ঠিকানা' : 'Address'} fullWidth />
-               </Stack>
-            </Box>
-            
             {/* Product Grid/Table */}
             {filteredProducts.length === 0 ? (
               <Typography sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
@@ -587,18 +597,67 @@ export default function Sales({ lang = 'bn' }) {
             </Typography>
           </Stack>
 
-          <FormControl fullWidth size="small" sx={{ mb: 2.5 }}>
-            <InputLabel>{copy.customer}</InputLabel>
-            <Select
-              value={selectedShop}
-              label={copy.customer}
-              onChange={(e) => setSelectedShop(e.target.value)}
-            >
-              {shops.map((s) => (
-                <MenuItem key={s.id} value={s.id}>{s.name} ({s.phone})</MenuItem>
-              ))}
-            </Select>
-          </FormControl>
+          {shops.length > 0 && (
+            <FormControl fullWidth size="small" sx={{ mb: 2 }}>
+              <InputLabel>{copy.customer}</InputLabel>
+              <Select
+                value={selectedShop}
+                label={copy.customer}
+                onChange={(e) => setSelectedShop(e.target.value)}
+              >
+                <MenuItem value="">{lang === 'bn' ? 'নতুন / সাধারণ ক্রেতা' : 'Walk-in / Customer Info'}</MenuItem>
+                {shops.map((s) => (
+                  <MenuItem key={s.id} value={s.id}>{s.name} ({s.phone})</MenuItem>
+                ))}
+              </Select>
+            </FormControl>
+          )}
+
+          {!selectedShop && (
+            <Stack spacing={1.5} sx={{ mb: 2.5 }}>
+              <Autocomplete
+                freeSolo
+                size="small"
+                options={customers}
+                getOptionLabel={(opt) => (typeof opt === 'string' ? opt : opt.phone || '')}
+                renderOption={(props, opt) => (
+                  <li {...props} key={opt.id}>
+                    {opt.phone}{opt.name ? ` — ${opt.name}` : ''}
+                  </li>
+                )}
+                inputValue={customerPhone}
+                onInputChange={(_, newVal, reason) => {
+                  if (reason === 'input' || reason === 'clear') {
+                    setCustomerPhone(newVal);
+                  }
+                }}
+                onChange={(_, val) => {
+                  if (val && typeof val === 'object') {
+                    setCustomerPhone(val.phone || '');
+                    setCustomerName(val.name || '');
+                    setCustomerAddress(val.address || '');
+                  }
+                }}
+                renderInput={(params) => (
+                  <TextField {...params} label={lang === 'bn' ? 'ক্রেতার ফোন নম্বর' : 'Customer Phone'} />
+                )}
+              />
+              <TextField
+                size="small"
+                label={lang === 'bn' ? 'ক্রেতার নাম' : 'Customer Name'}
+                value={customerName}
+                onChange={(e) => setCustomerName(e.target.value)}
+                fullWidth
+              />
+              <TextField
+                size="small"
+                label={lang === 'bn' ? 'ঠিকানা (ঐচ্ছিক)' : 'Address (Optional)'}
+                value={customerAddress}
+                onChange={(e) => setCustomerAddress(e.target.value)}
+                fullWidth
+              />
+            </Stack>
+          )}
 
           {/* Cart lines */}
           <Box sx={{ maxHeight: 320, overflowY: 'auto', borderTop: 1, borderColor: 'divider' }}>
@@ -746,7 +805,7 @@ export default function Sales({ lang = 'bn' }) {
                   invoices.map((inv) => (
                     <TableRow key={inv.id} hover>
                       <TableCell sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>#{inv.id + 420}</TableCell>
-                      <TableCell>{inv.shop_name} ({inv.shop_phone})</TableCell>
+                      <TableCell>{inv.shop_phone ? `${inv.shop_name} (${inv.shop_phone})` : inv.shop_name}</TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(inv.created_at).toLocaleString()}</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
                         {formatTaka(inv.total_amount)}

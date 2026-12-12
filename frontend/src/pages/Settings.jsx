@@ -10,9 +10,10 @@ import NotificationsActiveIcon from '@mui/icons-material/NotificationsActive';
 import SecurityIcon from '@mui/icons-material/Security';
 import axios from 'axios';
 import { translations } from '../translations';
+import { getLowStockThreshold, saveLowStockThreshold } from '../lib/stock';
 
 export default function Settings({ lang = 'bn', setLang }) {
-  const [lowStockThreshold, setLowStockThreshold] = useState(5);
+  const [lowStockThreshold, setLowStockThreshold] = useState(() => getLowStockThreshold());
   const [notificationsEnabled, setNotificationsEnabled] = useState(true);
   const [alert, setAlert] = useState({ type: '', msg: '' });
 
@@ -29,6 +30,13 @@ export default function Settings({ lang = 'bn', setLang }) {
   };
 
   const handleSaveSettings = () => {
+    const parsed = parseInt(lowStockThreshold, 10);
+    if (!Number.isFinite(parsed) || parsed < 0) {
+      setAlert({ type: 'error', msg: lang === 'bn' ? 'লো-স্টক লিমিট ০ বা তার বেশি হতে হবে।' : 'Low stock threshold must be 0 or greater.' });
+      return;
+    }
+    saveLowStockThreshold(parsed);
+    setLowStockThreshold(parsed);
     setAlert({ type: 'success', msg: lang === 'bn' ? 'সেটিংস সফলভাবে সংরক্ষণ করা হয়েছে!' : 'Settings saved successfully!' });
   };
 

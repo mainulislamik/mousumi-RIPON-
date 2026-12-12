@@ -171,12 +171,13 @@ export default function App() {
           sx={{
             zIndex: (theme) => theme.zIndex.appBar,
             left: { xs: 0, md: sidebarWidth },
+            width: { xs: '100%', md: `calc(100% - ${sidebarWidth}px)` },
             right: 0,
             bgcolor: 'background.paper',
             color: 'text.primary',
             borderBottom: 1,
             borderColor: 'divider',
-            transition: 'left 200ms ease-out',
+            transition: 'left 200ms ease-out, width 200ms ease-out',
           }}
         >
           <Toolbar sx={{ gap: { xs: 1, sm: 1.5 }, minHeight: { xs: 56, sm: 64 } }}>

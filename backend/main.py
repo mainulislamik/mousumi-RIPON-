@@ -1,7 +1,7 @@
 from fastapi import FastAPI, Depends, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
-from sqlalchemy import func
+from sqlalchemy import func, inspect, text
 from datetime import datetime, timedelta
 from typing import List, Optional
 
@@ -30,6 +30,19 @@ class InvoiceCreate(BaseModel):
     items: List[InvoiceItemCreate]
 
 models.Base.metadata.create_all(bind=engine)
+
+
+def _ensure_schema():
+    """Ensure columns added after initial table creation exist on existing DBs."""
+    inspector = inspect(engine)
+    if "invoices" in inspector.get_table_names():
+        cols = {c["name"] for c in inspector.get_columns("invoices")}
+        if "customer_id" not in cols:
+            with engine.begin() as conn:
+                conn.execute(text("ALTER TABLE invoices ADD COLUMN customer_id INTEGER REFERENCES customers(id)"))
+
+
+_ensure_schema()
 
 app = FastAPI(title="Stock Management & Analytics System", version="1.0.0")
 
@@ -431,28 +444,52 @@ def get_audit_logs(db: Session = Depends(get_db)):
 
 @app.post("/api/invoices")
 def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
-    customer_id = None
-    if payload.customer_phone:
-        customer = db.query(models.Customer).filter(models.Customer.phone == payload.customer_phone).first()
-        if not customer:
-            customer = models.Customer(name=payload.customer_name or "Unknown", phone=payload.customer_phone, address=payload.customer_address or "")
-            db.add(customer)
-            db.commit()
-            db.refresh(customer)
-        customer_id = customer.id
-    
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Cart is empty.")
+
     shop = None
     if payload.shop_id:
         shop = db.query(models.Shop).filter(models.Shop.id == payload.shop_id).first()
         if not shop:
             raise HTTPException(status_code=404, detail="Shop not found.")
-            
-    if not payload.items:
-        raise HTTPException(status_code=400, detail="Cart is empty.")
-    
+
+    # Validate products and stock before mutating any rows
+    validated_items = []
+    for item_data in payload.items:
+        if item_data.quantity <= 0:
+            raise HTTPException(status_code=400, detail="Item quantity must be greater than zero.")
+        product = db.query(models.Product).filter(models.Product.id == item_data.product_id).first()
+        if not product:
+            raise HTTPException(status_code=404, detail=f"Product {item_data.product_id} not found.")
+        current_stock = int(getattr(product, 'sellable_stock', 0) or 0)
+        if current_stock < item_data.quantity:
+            raise HTTPException(status_code=400, detail=f"Insufficient sellable stock for {product.name}.")
+        validated_items.append((product, current_stock, item_data))
+
+    customer_id = None
+    cust_phone = (payload.customer_phone or "").strip()
+    cust_name = (payload.customer_name or "").strip()
+    cust_address = (payload.customer_address or "").strip()
+    if cust_phone:
+        customer = db.query(models.Customer).filter(models.Customer.phone == cust_phone).first()
+        if not customer:
+            customer = models.Customer(
+                name=cust_name or "Unknown",
+                phone=cust_phone,
+                address=cust_address,
+            )
+            db.add(customer)
+            db.flush()
+        else:
+            if cust_name and not customer.name:
+                customer.name = cust_name
+            if cust_address and not customer.address:
+                customer.address = cust_address
+        customer_id = customer.id
+
     subtotal = sum(item.quantity * item.unit_price for item in payload.items)
     total_amount = max(0.0, subtotal - payload.discount)
-    
+
     invoice = models.Invoice(
         shop_id=payload.shop_id,
         customer_id=customer_id,
@@ -460,19 +497,10 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
         status="completed"
     )
     db.add(invoice)
-    db.commit()
-    db.refresh(invoice)
-    
-    for item_data in payload.items:
-        product = db.query(models.Product).filter(models.Product.id == item_data.product_id).first()
-        if not product:
-            raise HTTPException(status_code=404, detail=f"Product {item_data.product_id} not found.")
-        current_stock = int(getattr(product, 'sellable_stock', 0) or 0)
-        if current_stock < item_data.quantity:
-            raise HTTPException(status_code=400, detail=f"Insufficient sellable stock for {product.name}.")
-        
+    db.flush()
+
+    for product, current_stock, item_data in validated_items:
         setattr(product, 'sellable_stock', current_stock - item_data.quantity)
-        
         item_total = item_data.quantity * item_data.unit_price
         inv_item = models.InvoiceItem(
             invoice_id=invoice.id,
@@ -482,8 +510,9 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
             total_price=item_total
         )
         db.add(inv_item)
-    
+
     db.commit()
+    db.refresh(invoice)
     return {"message": "Invoice created successfully", "invoice_id": invoice.id, "total_amount": total_amount}
 
 @app.get("/api/invoices")
@@ -491,7 +520,8 @@ def get_invoices(db: Session = Depends(get_db)):
     invoices = db.query(models.Invoice).order_by(models.Invoice.created_at.desc()).all()
     result = []
     for inv in invoices:
-        shop = db.query(models.Shop).filter(models.Shop.id == inv.shop_id).first()
+        shop = db.query(models.Shop).filter(models.Shop.id == inv.shop_id).first() if inv.shop_id else None
+        customer = db.query(models.Customer).filter(models.Customer.id == inv.customer_id).first() if inv.customer_id else None
         items = []
         for ii in inv.items:
             prod = db.query(models.Product).filter(models.Product.id == ii.product_id).first()
@@ -503,12 +533,16 @@ def get_invoices(db: Session = Depends(get_db)):
                 "unit_price": ii.unit_price,
                 "total_price": ii.total_price
             })
+        party_name = shop.name if shop else (customer.name if customer else "Walk-in Customer")
+        party_phone = shop.phone if shop else (customer.phone if customer else "")
+        party_address = shop.address if shop else (customer.address if customer else "")
         result.append({
             "id": inv.id,
             "shop_id": inv.shop_id,
-            "shop_name": shop.name if shop else "Unknown",
-            "shop_phone": shop.phone if shop else "",
-            "shop_address": shop.address if shop else "",
+            "customer_id": inv.customer_id,
+            "shop_name": party_name,
+            "shop_phone": party_phone,
+            "shop_address": party_address,
             "total_amount": inv.total_amount,
             "status": inv.status,
             "created_at": inv.created_at.isoformat() if getattr(inv, 'created_at', None) is not None else "",
