@@ -25,7 +25,7 @@ const TopSellingAnalytics = lazy(() => import('./pages/TopSellingAnalytics'));
 const Settings = lazy(() => import('./pages/Settings'));
 
 const THEME_STORAGE_KEY = 'theme_mode';
-const SHOP_TITLE = 'কিয়াম মেটাল / মেসার্স মৌসুমী স্টোর্স';
+const SHOP_TITLE = 'মেসার্স মৌসুমী স্টোর্স';
 
 const ROUTES = {
   dashboard: '/dashboard',

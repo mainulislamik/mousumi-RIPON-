@@ -1,9 +1,9 @@
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
-  Autocomplete, Box, Typography, Paper, Button, TextField, Alert, Card, CardActionArea, CardContent,
+  Autocomplete, Box, Typography, Paper, Button, TextField, Alert,
   IconButton, Divider, Stack, Dialog, DialogTitle, DialogContent, DialogActions,
   FormControl, InputLabel, Select, MenuItem, ToggleButton, ToggleButtonGroup,
-  Table, TableBody, TableCell, TableContainer, TableHead, TableRow, useTheme, useMediaQuery, Tooltip
+  Table, TableBody, TableCell, TableContainer, TableHead, TableRow
 } from '@mui/material';
 import AddIcon from '@mui/icons-material/Add';
 import RemoveIcon from '@mui/icons-material/Remove';
@@ -13,8 +13,6 @@ import SearchIcon from '@mui/icons-material/Search';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
-import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
-import ViewModuleOutlinedIcon from '@mui/icons-material/ViewModuleOutlined';
 import axios from 'axios';
 import { translations } from '../translations';
 import StockStatusBadge from '../components/StockStatusBadge';
@@ -22,8 +20,6 @@ import { formatTaka, formatNumber } from '../lib/format';
 import { getLowStockThreshold, stockStatus } from '../lib/stock';
 
 export default function Sales({ lang = 'bn' }) {
-  const theme = useTheme();
-  const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const [shops, setShops] = useState([]);
   const [customers, setCustomers] = useState([]);
   const [products, setProducts] = useState([]);
@@ -38,7 +34,6 @@ export default function Sales({ lang = 'bn' }) {
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [alert, setAlert] = useState({ type: '', msg: '' });
   const [historyOpen, setHistoryOpen] = useState(false);
-  const [view, setView] = useState(() => localStorage.getItem('sales_view') || (isMobile ? 'table' : 'grid'));
 
   const t = (key) => translations[lang]?.[key] || translations['en']?.[key] || key;
 
@@ -371,8 +366,6 @@ export default function Sales({ lang = 'bn' }) {
         colAction: 'অ্যাকশন',
         noInvoice: 'কোনো ইনভয়েস পাওয়া যায়নি।',
         printMemo: 'মেমো প্রিন্ট',
-        gridView: 'গ্রিড ভিউ',
-        tableView: 'লিস্ট ভিউ',
       }
     : {
         history: 'Invoice History & Memo Print',
@@ -400,8 +393,6 @@ export default function Sales({ lang = 'bn' }) {
         colAction: 'Action',
         noInvoice: 'No invoices found.',
         printMemo: 'Print Memo',
-        gridView: 'Grid View',
-        tableView: 'List View',
       };
 
   const paymentOptions = ['cash', 'card', 'bkash', 'due'];
@@ -444,7 +435,7 @@ export default function Sales({ lang = 'bn' }) {
           alignItems: 'start',
         }}
       >
-        {/* Catalog: search and product tiles */}
+        {/* Catalog: fixed list view */}
         <Paper variant="outlined" sx={{ p: 2.5, borderRadius: 2, minWidth: 0 }}>
           <Stack
             direction={{ xs: 'column', sm: 'row' }}
@@ -453,27 +444,7 @@ export default function Sales({ lang = 'bn' }) {
             spacing={2}
             sx={{ mb: 2.5 }}
           >
-            <Stack direction="row" alignItems="center" spacing={1}>
-              <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem' }}>{copy.catalog}</Typography>
-              <Tooltip title={view === 'grid' ? copy.tableView : copy.gridView}>
-                <IconButton
-                  size="small"
-                  onClick={() =>
-                    setView((v) => {
-                      const next = v === 'grid' ? 'table' : 'grid';
-                      localStorage.setItem('sales_view', next);
-                      return next;
-                    })
-                  }
-                  aria-label={view === 'grid' ? copy.tableView : copy.gridView}
-                  sx={{ border: 1, borderColor: 'divider', borderRadius: 1.5, p: 0.5 }}
-                >
-                  {view === 'grid'
-                    ? <TableRowsOutlinedIcon fontSize="small" />
-                    : <ViewModuleOutlinedIcon fontSize="small" />}
-                </IconButton>
-              </Tooltip>
-            </Stack>
+            <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem' }}>{copy.catalog}</Typography>
             <TextField
               size="small"
               placeholder={copy.search}
@@ -488,65 +459,26 @@ export default function Sales({ lang = 'bn' }) {
 
           <Box
             sx={{
-              display: view === 'grid' ? 'grid' : 'block',
-              gridTemplateColumns: view === 'grid' ? 'repeat(auto-fill, minmax(176px, 1fr))' : 'none',
-              gap: 1.5,
-              alignContent: 'start',
-              maxHeight: { lg: 'calc(100vh - 350px)' },
+              maxHeight: { lg: 'calc(100vh - 280px)' },
               overflowY: { lg: 'auto' },
               pr: { lg: 0.5 },
               pb: 0.5,
             }}
           >
-            {/* Product Grid/Table */}
             {filteredProducts.length === 0 ? (
               <Typography sx={{ py: 6, textAlign: 'center', color: 'text.secondary' }}>
                 {copy.emptyCatalog}
               </Typography>
-            ) : view === 'grid' ? (
-              filteredProducts.map((prod) => {
-                const status = stockStatus(prod.sellable_stock, threshold);
-                const out = status === 'out';
-                return (
-                  <Card key={prod.id} variant="outlined" sx={{ borderRadius: 2, opacity: out ? 0.6 : 1 }}>
-                    <CardActionArea
-                      onClick={() => handleAddToCart(prod)}
-                      aria-label={`${prod.name}, ${formatTaka(prod.price || 2500)}`}
-                      sx={{ height: '100%', transition: 'background-color 150ms ease-out' }}
-                    >
-                      <CardContent sx={{ p: 2, display: 'flex', flexDirection: 'column', gap: 1.5, height: '100%', '&:last-child': { pb: 2 } }}>
-                        <Typography variant="subtitle2" noWrap sx={{ fontWeight: 600, color: 'text.primary' }}>
-                          {prod.name}
-                        </Typography>
-                        <Box
-                          component="code"
-                          sx={{ alignSelf: 'flex-start', fontFamily: 'monospace', fontSize: '0.75rem', color: 'text.secondary', bgcolor: 'action.hover', px: 0.75, py: 0.25, borderRadius: 1 }}
-                        >
-                          {prod.sku}
-                        </Box>
-                        <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 'auto', pt: 1 }}>
-                          <Typography sx={{ fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
-                            {formatTaka(prod.price || 2500)}
-                          </Typography>
-                          <StockStatusBadge status={status} lang={lang} />
-                        </Stack>
-                        <Typography variant="caption" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums', mt: -1 }}>
-                          {formatNumber(prod.sellable_stock)} {copy.pieces}
-                        </Typography>
-                      </CardContent>
-                    </CardActionArea>
-                  </Card>
-                );
-              })
             ) : (
               <TableContainer component={Paper} variant="outlined" sx={{ borderRadius: 2 }}>
-                <Table size="small">
+                <Table size="small" stickyHeader>
                   <TableHead>
                     <TableRow>
                       <TableCell>{lang === 'bn' ? 'পণ্যের নাম' : 'Product'}</TableCell>
                       <TableCell>{lang === 'bn' ? 'কোড' : 'SKU'}</TableCell>
                       <TableCell align="right">{lang === 'bn' ? 'মূল্য' : 'Price'}</TableCell>
                       <TableCell align="right">{lang === 'bn' ? 'স্টক' : 'Stock'}</TableCell>
+                      <TableCell align="center">{lang === 'bn' ? 'স্ট্যাটাস' : 'Status'}</TableCell>
                       <TableCell align="center">{lang === 'bn' ? 'অ্যাকশন' : 'Action'}</TableCell>
                     </TableRow>
                   </TableHead>
@@ -555,12 +487,17 @@ export default function Sales({ lang = 'bn' }) {
                       const status = stockStatus(prod.sellable_stock, threshold);
                       const out = status === 'out';
                       return (
-                        <TableRow key={prod.id} sx={{ opacity: out ? 0.6 : 1 }}>
+                        <TableRow key={prod.id} hover sx={{ opacity: out ? 0.6 : 1 }}>
                           <TableCell sx={{ fontWeight: 600 }}>{prod.name}</TableCell>
                           <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.875rem' }}>{prod.sku}</TableCell>
-                          <TableCell align="right">{formatTaka(prod.price || 2500)}</TableCell>
-                          <TableCell align="right">
-                            {formatNumber(prod.sellable_stock)}
+                          <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {formatTaka(prod.price || 2500)}
+                          </TableCell>
+                          <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                            {formatNumber(prod.sellable_stock)} {copy.pieces}
+                          </TableCell>
+                          <TableCell align="center">
+                            <StockStatusBadge status={status} lang={lang} />
                           </TableCell>
                           <TableCell align="center">
                             <Button
