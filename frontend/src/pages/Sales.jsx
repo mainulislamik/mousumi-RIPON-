@@ -643,7 +643,7 @@ export default function Sales({ lang = 'bn' }) {
                 ) : (
                   invoices.map((inv) => (
                     <TableRow key={inv.id} hover>
-                      <TableCell sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>#{inv.id + 420}</TableCell>
+                      <TableCell sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>#{inv.id}</TableCell>
                       <TableCell>{inv.shop_phone ? `${inv.shop_name} (${inv.shop_phone})` : inv.shop_name}</TableCell>
                       <TableCell sx={{ whiteSpace: 'nowrap' }}>{new Date(inv.created_at).toLocaleString()}</TableCell>
                       <TableCell align="right" sx={{ fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>

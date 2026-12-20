@@ -142,11 +142,11 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         const matchesTab = tab === 'all' || status === tab;
         if (!matchesTab) return false;
         if (!query) return true;
-        const memoStr = `#${inv.id + 420}`;
+        const memoStr = `#${inv.id}`;
         const itemsText = (inv.items || []).map((i) => `${i.name} ${i.sku}`).join(' ').toLowerCase();
         return (
           memoStr.includes(query) ||
-          String(inv.id + 420).includes(query) ||
+          String(inv.id).includes(query) ||
           (inv.shop_name || '').toLowerCase().includes(query) ||
           (inv.shop_phone || '').toLowerCase().includes(query) ||
           itemsText.includes(query)
@@ -278,7 +278,7 @@ export default function InvoiceHistory({ lang = 'bn' }) {
                   return (
                     <TableRow key={inv.id} hover>
                       <TableCell sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
-                        #{inv.id + 420}
+                        #{inv.id}
                       </TableCell>
                       <TableCell>
                         <Typography variant="body2" sx={{ fontWeight: 600 }}>
@@ -351,7 +351,7 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         {selectedInvoice && (
           <>
             <DialogTitle sx={{ fontWeight: 600, display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
-              <span>{copy.detailsTitle(selectedInvoice.id + 420)}</span>
+              <span>{copy.detailsTitle(selectedInvoice.id)}</span>
               <IconButton size="small" onClick={() => setSelectedInvoice(null)} aria-label={copy.close}>
                 <CloseIcon fontSize="small" />
               </IconButton>

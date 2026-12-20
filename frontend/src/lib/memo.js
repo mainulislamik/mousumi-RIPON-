@@ -8,7 +8,7 @@ export function openMousumiMemo(inv, shops = []) {
     address: inv.shop_address,
   };
   const dateStr = new Date(inv.created_at || Date.now()).toLocaleDateString('bn-BD');
-  const memoNoStr = String(inv.id + 420);
+  const memoNoStr = String(inv.id);
 
   const items = Array.isArray(inv.items) ? inv.items : [];
   const itemsHtml = items
