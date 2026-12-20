@@ -13,6 +13,8 @@ import SearchIcon from '@mui/icons-material/Search';
 import PointOfSaleIcon from '@mui/icons-material/PointOfSale';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
+import AccessTimeOutlinedIcon from '@mui/icons-material/AccessTimeOutlined';
+import CalendarTodayOutlinedIcon from '@mui/icons-material/CalendarTodayOutlined';
 import axios from 'axios';
 import { translations } from '../translations';
 import StockStatusBadge from '../components/StockStatusBadge';
@@ -35,7 +37,7 @@ export default function Sales({ lang = 'bn' }) {
   const [transportFee, setTransportFee] = useState(0);
   const [paidAmount, setPaidAmount] = useState('');
   const [paidTouched, setPaidTouched] = useState(false);
-  const [reference, setReference] = useState('ক্যাশ সেলস');
+  const [now, setNow] = useState(() => new Date());
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [alert, setAlert] = useState({ type: '', msg: '' });
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -44,6 +46,11 @@ export default function Sales({ lang = 'bn' }) {
 
   useEffect(() => {
     fetchData();
+  }, []);
+
+  useEffect(() => {
+    const timer = setInterval(() => setNow(new Date()), 1000);
+    return () => clearInterval(timer);
   }, []);
 
   const fetchData = async () => {
@@ -171,14 +178,12 @@ export default function Sales({ lang = 'bn' }) {
     try {
       const shopId = selectedShop ? parseInt(selectedShop, 10) : null;
       const selectedShopObj = shopId ? shops.find((s) => s.id === shopId) : null;
-      const cleanReference = reference.trim() || 'ক্যাশ সেলস';
       const payload = {
         shop_id: shopId,
         customer_name: cleanName || null,
         customer_phone: cleanPhone || null,
         customer_address: cleanAddress || null,
         payment_method: paymentMethod,
-        reference: cleanReference,
         discount: discountVal,
         transport_fee: transportVal,
         paid_amount: effectivePaid,
@@ -203,7 +208,6 @@ export default function Sales({ lang = 'bn' }) {
         total_amount: res.data.total_amount,
         paid_amount: res.data.paid_amount ?? effectivePaid,
         due_amount: res.data.due_amount ?? dueAmount,
-        reference: res.data.reference || cleanReference,
         payment_method: paymentMethod,
         created_at: new Date().toISOString(),
         items: normalizedCart.map(i => ({
@@ -227,7 +231,6 @@ export default function Sales({ lang = 'bn' }) {
       setTransportFee(0);
       setPaidAmount('');
       setPaidTouched(false);
-      setReference('ক্যাশ সেলস');
       fetchData();
     } catch (err) {
       console.error(err);
@@ -258,7 +261,6 @@ export default function Sales({ lang = 'bn' }) {
         grand: 'সর্বমোট',
         paid: 'জমা (৳)',
         due: 'বাকি',
-        reference: 'সূত্র',
         complete: 'বিক্রি সম্পন্ন করুন ও ক্যাশমেমো প্রিন্ট',
         emptyCart: 'কার্ট খালি আছে।',
         emptyCatalog: 'কোনো পণ্য পাওয়া যায়নি।',
@@ -289,7 +291,6 @@ export default function Sales({ lang = 'bn' }) {
         grand: 'Grand total',
         paid: 'Paid (৳)',
         due: 'Due',
-        reference: 'Reference',
         complete: 'Complete Sale & Print Cash Memo',
         emptyCart: 'Cart is empty.',
         emptyCatalog: 'No products found.',
@@ -436,7 +437,7 @@ export default function Sales({ lang = 'bn' }) {
           variant="outlined"
           sx={{ ...cartPanelSx, position: { lg: 'sticky' }, top: { lg: 88 } }}
         >
-          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 2.5 }}>
+          <Stack direction="row" alignItems="center" justifyContent="space-between" sx={{ mb: 1.5 }}>
             <Stack direction="row" alignItems="center" spacing={1}>
               <ShoppingCartOutlinedIcon fontSize="small" sx={{ color: 'text.secondary' }} />
               <Typography variant="h6" sx={{ fontWeight: 600, fontSize: '1rem' }}>{copy.cart}</Typography>
@@ -444,6 +445,40 @@ export default function Sales({ lang = 'bn' }) {
             <Typography variant="body2" sx={{ color: 'text.secondary', fontVariantNumeric: 'tabular-nums' }}>
               {formatNumber(itemCount)} {copy.items}
             </Typography>
+          </Stack>
+
+          <Stack
+            direction="row"
+            alignItems="center"
+            justifyContent="space-between"
+            spacing={1}
+            sx={{
+              mb: 2,
+              px: 1.5,
+              py: 0.75,
+              borderRadius: 1.5,
+              bgcolor: 'action.hover',
+              color: 'text.secondary',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            <Stack direction="row" alignItems="center" spacing={0.75}>
+              <CalendarTodayOutlinedIcon sx={{ fontSize: 15 }} />
+              <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.primary' }}>
+                {now.toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB')}
+              </Typography>
+            </Stack>
+            <Stack direction="row" alignItems="center" spacing={0.75}>
+              <AccessTimeOutlinedIcon sx={{ fontSize: 15 }} />
+              <Typography variant="caption" sx={{ fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
+                {now.toLocaleTimeString(lang === 'bn' ? 'bn-BD' : 'en-US', {
+                  hour: '2-digit',
+                  minute: '2-digit',
+                  second: '2-digit',
+                  hour12: true,
+                })}
+              </Typography>
+            </Stack>
           </Stack>
 
           {shops.length > 0 && (
@@ -603,16 +638,6 @@ export default function Sales({ lang = 'bn' }) {
 
           {/* Totals */}
           <Stack spacing={1.5} sx={{ mt: 2.5 }}>
-            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
-              <Typography variant="body2" sx={{ color: 'text.secondary' }}>{copy.reference}</Typography>
-              <TextField
-                size="small"
-                value={reference}
-                onChange={(e) => setReference(e.target.value)}
-                sx={{ width: 170 }}
-              />
-            </Box>
-
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>{copy.subtotal}</Typography>
               <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>

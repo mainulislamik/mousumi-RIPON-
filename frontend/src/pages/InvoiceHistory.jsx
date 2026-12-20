@@ -81,7 +81,6 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         transportLabel: 'পরিবহন / অন্যান্য (+)',
         paidLabel: 'জমা',
         dueLabel: 'বাকি',
-        referenceLabel: 'সূত্র',
       }
     : {
         title: 'Invoice History & Cash Memos',
@@ -120,7 +119,6 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         transportLabel: 'Transport / Others (+)',
         paidLabel: 'Paid',
         dueLabel: 'Due',
-        referenceLabel: 'Reference',
       };
 
   const completedInvoices = useMemo(
@@ -388,9 +386,6 @@ export default function InvoiceHistory({ lang = 'bn' }) {
                     <b>{copy.addressLabel}:</b> {selectedInvoice.shop_address}
                   </Typography>
                 )}
-                <Typography variant="body2" color="text.secondary">
-                  <b>{copy.referenceLabel}:</b> {selectedInvoice.reference || 'ক্যাশ সেলস'}
-                </Typography>
                 <Typography variant="body2" color="text.secondary">
                   <b>{copy.dateLabel}:</b>{' '}
                   {selectedInvoice.created_at

@@ -56,7 +56,9 @@ export function openMousumiMemo(inv, shops = []) {
     phone: inv.shop_phone,
     address: inv.shop_address,
   };
-  const dateStr = new Date(inv.created_at || Date.now()).toLocaleDateString('bn-BD');
+  const invDate = new Date(inv.created_at || Date.now());
+  const dateStr = invDate.toLocaleDateString('bn-BD');
+  const timeStr = invDate.toLocaleTimeString('bn-BD', { hour: '2-digit', minute: '2-digit', hour12: true });
   const memoNoStr = String(inv.id);
 
   const items = Array.isArray(inv.items) ? inv.items : [];
@@ -81,7 +83,6 @@ export function openMousumiMemo(inv, shops = []) {
   const disc = inv.discount != null ? Math.max(0, Number(inv.discount)) : Math.max(0, sub + transport - grand);
   const paid = inv.paid_amount != null ? Math.max(0, Number(inv.paid_amount)) : grand;
   const due = inv.due_amount != null ? Math.max(0, Number(inv.due_amount)) : Math.max(0, grand - paid);
-  const reference = (inv.reference || '').trim() || 'ক্যাশ সেলস';
   const amountInWords = numberToBengaliWords(grand);
 
   const printWindow = window.open('', '_blank');
@@ -174,8 +175,8 @@ export function openMousumiMemo(inv, shops = []) {
           <span>📞 ০১৭৬৭-৯৫০৭০৭, ০১৭২২-২৪১৯৫৭ (আলামিন)</span>
         </div>
         <div class="info">
-          <div class="field"><label>সূত্রঃ</label><span>${escapeHtml(reference)}</span></div>
           <div class="field"><label>তারিখঃ</label><span>${dateStr}</span></div>
+          <div class="field"><label>সময়ঃ</label><span>${timeStr}</span></div>
           <div class="field"><label>নামঃ</label><span>${escapeHtml(shopObj.name || 'সাধারণ ক্রেতা')}</span></div>
           <div class="field"><label>মোবাইলঃ</label><span>${escapeHtml(shopObj.phone || '')}</span></div>
           <div class="field full"><label>ঠিকানাঃ</label><span>${escapeHtml(shopObj.address || 'বাকেরগঞ্জ, বরিশাল')}</span></div>
