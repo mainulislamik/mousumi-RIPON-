@@ -32,6 +32,10 @@ export default function Sales({ lang = 'bn' }) {
   const [searchQuery, setSearchQuery] = useState('');
   const [cart, setCart] = useState([]);
   const [discount, setDiscount] = useState(0);
+  const [transportFee, setTransportFee] = useState(0);
+  const [paidAmount, setPaidAmount] = useState('');
+  const [paidTouched, setPaidTouched] = useState(false);
+  const [reference, setReference] = useState('ক্যাশ সেলস');
   const [paymentMethod, setPaymentMethod] = useState('cash');
   const [alert, setAlert] = useState({ type: '', msg: '' });
   const [historyOpen, setHistoryOpen] = useState(false);
@@ -134,7 +138,13 @@ export default function Sales({ lang = 'bn' }) {
   };
 
   const subtotal = cart.reduce((acc, curr) => acc + ((parseInt(curr.quantity, 10) || 0) * curr.price), 0);
-  const grandTotal = Math.max(0, subtotal - parseFloat(discount || 0));
+  const discountVal = Math.max(0, parseFloat(discount || 0) || 0);
+  const transportVal = Math.max(0, parseFloat(transportFee || 0) || 0);
+  const grandTotal = Math.max(0, subtotal - discountVal + transportVal);
+  const effectivePaid = paidTouched
+    ? Math.max(0, Math.min(grandTotal, parseFloat(paidAmount || 0) || 0))
+    : grandTotal;
+  const dueAmount = Math.max(0, grandTotal - effectivePaid);
 
   const handleCompleteSale = async () => {
     const cleanPhone = customerPhone.trim();
@@ -161,13 +171,17 @@ export default function Sales({ lang = 'bn' }) {
     try {
       const shopId = selectedShop ? parseInt(selectedShop, 10) : null;
       const selectedShopObj = shopId ? shops.find((s) => s.id === shopId) : null;
+      const cleanReference = reference.trim() || 'ক্যাশ সেলস';
       const payload = {
         shop_id: shopId,
         customer_name: cleanName || null,
         customer_phone: cleanPhone || null,
         customer_address: cleanAddress || null,
         payment_method: paymentMethod,
-        discount: parseFloat(discount || 0),
+        reference: cleanReference,
+        discount: discountVal,
+        transport_fee: transportVal,
+        paid_amount: effectivePaid,
         items: normalizedCart.map(i => ({
           product_id: i.product_id,
           quantity: i.quantity,
@@ -184,7 +198,12 @@ export default function Sales({ lang = 'bn' }) {
         shop_name: selectedShopObj?.name || cleanName || 'সাধারণ ক্রেতা',
         shop_phone: selectedShopObj?.phone || cleanPhone || '',
         shop_address: selectedShopObj?.address || cleanAddress || '',
+        discount: res.data.discount ?? discountVal,
+        transport_fee: res.data.transport_fee ?? transportVal,
         total_amount: res.data.total_amount,
+        paid_amount: res.data.paid_amount ?? effectivePaid,
+        due_amount: res.data.due_amount ?? dueAmount,
+        reference: res.data.reference || cleanReference,
         payment_method: paymentMethod,
         created_at: new Date().toISOString(),
         items: normalizedCart.map(i => ({
@@ -205,6 +224,10 @@ export default function Sales({ lang = 'bn' }) {
       setCustomerName('');
       setCustomerAddress('');
       setDiscount(0);
+      setTransportFee(0);
+      setPaidAmount('');
+      setPaidTouched(false);
+      setReference('ক্যাশ সেলস');
       fetchData();
     } catch (err) {
       console.error(err);
@@ -230,8 +253,12 @@ export default function Sales({ lang = 'bn' }) {
         customer: 'দোকান / ক্রেতা *',
         payment: 'পেমেন্ট মেথড',
         subtotal: 'সাব-টোটাল',
-        discount: 'ডিসকাউন্ট (৳)',
+        discount: 'ছাড় (−) (৳)',
+        transport: 'পরিবহন / অন্যান্য (+) (৳)',
         grand: 'সর্বমোট',
+        paid: 'জমা (৳)',
+        due: 'বাকি',
+        reference: 'সূত্র',
         complete: 'বিক্রি সম্পন্ন করুন ও ক্যাশমেমো প্রিন্ট',
         emptyCart: 'কার্ট খালি আছে।',
         emptyCatalog: 'কোনো পণ্য পাওয়া যায়নি।',
@@ -257,8 +284,12 @@ export default function Sales({ lang = 'bn' }) {
         customer: 'Select Shop / Customer *',
         payment: 'Payment method',
         subtotal: 'Subtotal',
-        discount: 'Discount (৳)',
+        discount: 'Discount (−) (৳)',
+        transport: 'Transport / Others (+) (৳)',
         grand: 'Grand total',
+        paid: 'Paid (৳)',
+        due: 'Due',
+        reference: 'Reference',
         complete: 'Complete Sale & Print Cash Memo',
         emptyCart: 'Cart is empty.',
         emptyCatalog: 'No products found.',
@@ -572,6 +603,16 @@ export default function Sales({ lang = 'bn' }) {
 
           {/* Totals */}
           <Stack spacing={1.5} sx={{ mt: 2.5 }}>
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 1 }}>
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>{copy.reference}</Typography>
+              <TextField
+                size="small"
+                value={reference}
+                onChange={(e) => setReference(e.target.value)}
+                sx={{ width: 170 }}
+              />
+            </Box>
+
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
               <Typography variant="body2" sx={{ color: 'text.secondary' }}>{copy.subtotal}</Typography>
               <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
@@ -591,12 +632,60 @@ export default function Sales({ lang = 'bn' }) {
               />
             </Box>
 
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>{copy.transport}</Typography>
+              <TextField
+                size="small"
+                type="number"
+                value={transportFee}
+                onChange={(e) => setTransportFee(e.target.value)}
+                inputProps={{ min: 0, style: { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}
+                sx={{ width: 120 }}
+              />
+            </Box>
+
             <Divider />
 
             <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
               <Typography variant="subtitle1" sx={{ fontWeight: 600, color: 'text.primary' }}>{copy.grand}</Typography>
               <Typography sx={{ fontSize: { xs: '1.5rem', sm: '1.75rem' }, fontWeight: 600, color: 'text.primary', fontVariantNumeric: 'tabular-nums' }}>
                 {formatTaka(grandTotal)}
+              </Typography>
+            </Box>
+
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography variant="body2" sx={{ color: 'text.secondary' }}>{copy.paid}</Typography>
+              <TextField
+                size="small"
+                type="number"
+                value={paidTouched ? paidAmount : grandTotal}
+                onChange={(e) => {
+                  setPaidTouched(true);
+                  setPaidAmount(e.target.value);
+                }}
+                onBlur={() => {
+                  if (paidTouched && paidAmount === '') {
+                    setPaidTouched(false);
+                  }
+                }}
+                inputProps={{ min: 0, max: grandTotal, style: { textAlign: 'right', fontVariantNumeric: 'tabular-nums' } }}
+                sx={{ width: 120 }}
+              />
+            </Box>
+
+            <Box sx={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center' }}>
+              <Typography variant="body2" sx={{ color: dueAmount > 0 ? 'error.main' : 'text.secondary', fontWeight: dueAmount > 0 ? 600 : 400 }}>
+                {copy.due}
+              </Typography>
+              <Typography
+                variant="body2"
+                sx={{
+                  fontWeight: 700,
+                  color: dueAmount > 0 ? 'error.main' : 'text.primary',
+                  fontVariantNumeric: 'tabular-nums',
+                }}
+              >
+                {formatTaka(dueAmount)}
               </Typography>
             </Box>
           </Stack>

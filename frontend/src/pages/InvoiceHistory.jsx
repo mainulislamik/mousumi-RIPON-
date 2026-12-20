@@ -76,6 +76,12 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         colTotal: 'মোট',
         close: 'বন্ধ করুন',
         pieces: 'পিস',
+        subtotalLabel: 'মোট',
+        discountLabel: 'ছাড় (−)',
+        transportLabel: 'পরিবহন / অন্যান্য (+)',
+        paidLabel: 'জমা',
+        dueLabel: 'বাকি',
+        referenceLabel: 'সূত্র',
       }
     : {
         title: 'Invoice History & Cash Memos',
@@ -109,6 +115,12 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         colTotal: 'Total',
         close: 'Close',
         pieces: 'pcs',
+        subtotalLabel: 'Subtotal',
+        discountLabel: 'Discount (−)',
+        transportLabel: 'Transport / Others (+)',
+        paidLabel: 'Paid',
+        dueLabel: 'Due',
+        referenceLabel: 'Reference',
       };
 
   const completedInvoices = useMemo(
@@ -308,6 +320,11 @@ export default function InvoiceHistory({ lang = 'bn' }) {
                       </TableCell>
                       <TableCell align="right" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
                         {formatTaka(inv.total_amount)}
+                        {(Number(inv.due_amount) || 0) > 0 && (
+                          <Typography variant="caption" display="block" color="error.main" sx={{ fontWeight: 600 }}>
+                            {copy.dueLabel}: {formatTaka(inv.due_amount)}
+                          </Typography>
+                        )}
                       </TableCell>
                       <TableCell align="center">
                         <Stack direction="row" spacing={0.5} justifyContent="center" alignItems="center">
@@ -372,6 +389,9 @@ export default function InvoiceHistory({ lang = 'bn' }) {
                   </Typography>
                 )}
                 <Typography variant="body2" color="text.secondary">
+                  <b>{copy.referenceLabel}:</b> {selectedInvoice.reference || 'ক্যাশ সেলস'}
+                </Typography>
+                <Typography variant="body2" color="text.secondary">
                   <b>{copy.dateLabel}:</b>{' '}
                   {selectedInvoice.created_at
                     ? new Date(selectedInvoice.created_at).toLocaleString(lang === 'bn' ? 'bn-BD' : 'en-GB')
@@ -412,11 +432,46 @@ export default function InvoiceHistory({ lang = 'bn' }) {
                 </Table>
               </TableContainer>
 
-              <Stack direction="row" justifyContent="flex-end" alignItems="baseline" spacing={2} sx={{ mt: 2 }}>
-                <Typography variant="subtitle1" color="text.secondary">{copy.colAmount}:</Typography>
-                <Typography variant="h6" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
-                  {formatTaka(selectedInvoice.total_amount)}
-                </Typography>
+              <Stack spacing={0.75} sx={{ mt: 2, ml: 'auto', maxWidth: 280 }}>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color="text.secondary">{copy.subtotalLabel}:</Typography>
+                  <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(selectedInvoice.subtotal ?? selectedInvoice.total_amount)}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color="text.secondary">{copy.discountLabel}:</Typography>
+                  <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(selectedInvoice.discount || 0)}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color="text.secondary">{copy.transportLabel}:</Typography>
+                  <Typography variant="body2" sx={{ fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(selectedInvoice.transport_fee || 0)}
+                  </Typography>
+                </Stack>
+                <Divider />
+                <Stack direction="row" justifyContent="space-between" alignItems="baseline">
+                  <Typography variant="subtitle1" sx={{ fontWeight: 600 }}>{copy.colAmount}:</Typography>
+                  <Typography variant="h6" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(selectedInvoice.total_amount)}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color="text.secondary">{copy.paidLabel}:</Typography>
+                  <Typography variant="body2" sx={{ fontWeight: 600, fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(selectedInvoice.paid_amount ?? selectedInvoice.total_amount)}
+                  </Typography>
+                </Stack>
+                <Stack direction="row" justifyContent="space-between">
+                  <Typography variant="body2" color={(Number(selectedInvoice.due_amount) || 0) > 0 ? 'error.main' : 'text.secondary'} sx={{ fontWeight: 600 }}>
+                    {copy.dueLabel}:
+                  </Typography>
+                  <Typography variant="body2" color={(Number(selectedInvoice.due_amount) || 0) > 0 ? 'error.main' : 'text.primary'} sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                    {formatTaka(selectedInvoice.due_amount || 0)}
+                  </Typography>
+                </Stack>
               </Stack>
             </DialogContent>
             <DialogActions sx={{ px: 3, py: 2 }}>

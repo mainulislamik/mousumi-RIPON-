@@ -32,7 +32,10 @@ class InvoiceCreate(BaseModel):
     customer_phone: Optional[str] = None
     customer_address: Optional[str] = None
     payment_method: str = "cash"
+    reference: Optional[str] = "ক্যাশ সেলস"
     discount: float = 0.0
+    transport_fee: float = 0.0
+    paid_amount: Optional[float] = None
     items: List[InvoiceItemCreate]
 
 models.Base.metadata.create_all(bind=engine)
@@ -41,11 +44,23 @@ models.Base.metadata.create_all(bind=engine)
 def _ensure_schema():
     """Ensure columns added after initial table creation exist on existing DBs."""
     inspector = inspect(engine)
-    if "invoices" in inspector.get_table_names():
-        cols = {c["name"] for c in inspector.get_columns("invoices")}
-        if "customer_id" not in cols:
-            with engine.begin() as conn:
-                conn.execute(text("ALTER TABLE invoices ADD COLUMN customer_id INTEGER REFERENCES customers(id)"))
+    if "invoices" not in inspector.get_table_names():
+        return
+    cols = {c["name"] for c in inspector.get_columns("invoices")}
+    alter_statements = {
+        "customer_id": "ALTER TABLE invoices ADD COLUMN customer_id INTEGER REFERENCES customers(id)",
+        "discount": "ALTER TABLE invoices ADD COLUMN discount DOUBLE PRECISION DEFAULT 0.0",
+        "transport_fee": "ALTER TABLE invoices ADD COLUMN transport_fee DOUBLE PRECISION DEFAULT 0.0",
+        "paid_amount": "ALTER TABLE invoices ADD COLUMN paid_amount DOUBLE PRECISION",
+        "due_amount": "ALTER TABLE invoices ADD COLUMN due_amount DOUBLE PRECISION DEFAULT 0.0",
+        "payment_method": "ALTER TABLE invoices ADD COLUMN payment_method VARCHAR DEFAULT 'cash'",
+        "reference": "ALTER TABLE invoices ADD COLUMN reference VARCHAR DEFAULT 'ক্যাশ সেলস'",
+    }
+    missing = [stmt for col, stmt in alter_statements.items() if col not in cols]
+    if missing:
+        with engine.begin() as conn:
+            for stmt in missing:
+                conn.execute(text(stmt))
 
 
 _ensure_schema()
@@ -617,12 +632,26 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
         customer_id = customer.id
 
     subtotal = sum(item.quantity * item.unit_price for item in payload.items)
-    total_amount = max(0.0, subtotal - payload.discount)
+    discount = max(0.0, float(payload.discount or 0.0))
+    transport_fee = max(0.0, float(payload.transport_fee or 0.0))
+    total_amount = max(0.0, subtotal - discount + transport_fee)
+    if payload.paid_amount is None:
+        paid_amount = total_amount
+    else:
+        paid_amount = max(0.0, min(total_amount, float(payload.paid_amount)))
+    due_amount = max(0.0, total_amount - paid_amount)
+    reference = (payload.reference or "").strip() or "ক্যাশ সেলস"
 
     invoice = models.Invoice(
         shop_id=payload.shop_id,
         customer_id=customer_id,
+        discount=discount,
+        transport_fee=transport_fee,
         total_amount=total_amount,
+        paid_amount=paid_amount,
+        due_amount=due_amount,
+        payment_method=payload.payment_method or "cash",
+        reference=reference,
         status="completed"
     )
     db.add(invoice)
@@ -642,7 +671,16 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
 
     db.commit()
     db.refresh(invoice)
-    return {"message": "Invoice created successfully", "invoice_id": invoice.id, "total_amount": total_amount}
+    return {
+        "message": "Invoice created successfully",
+        "invoice_id": invoice.id,
+        "total_amount": total_amount,
+        "discount": discount,
+        "transport_fee": transport_fee,
+        "paid_amount": paid_amount,
+        "due_amount": due_amount,
+        "reference": reference,
+    }
 
 @app.get("/api/invoices")
 def get_invoices(db: Session = Depends(get_db)):
@@ -665,6 +703,12 @@ def get_invoices(db: Session = Depends(get_db)):
         party_name = shop.name if shop else (customer.name if customer else "Walk-in Customer")
         party_phone = shop.phone if shop else (customer.phone if customer else "")
         party_address = shop.address if shop else (customer.address if customer else "")
+        subtotal = sum(float(i["total_price"] or 0.0) for i in items)
+        total_amount = float(inv.total_amount or 0.0)
+        discount = float(inv.discount) if getattr(inv, "discount", None) is not None else max(0.0, subtotal - total_amount)
+        transport_fee = float(inv.transport_fee or 0.0) if getattr(inv, "transport_fee", None) is not None else 0.0
+        paid_amount = float(inv.paid_amount) if getattr(inv, "paid_amount", None) is not None else total_amount
+        due_amount = float(inv.due_amount) if getattr(inv, "due_amount", None) is not None else max(0.0, total_amount - paid_amount)
         result.append({
             "id": inv.id,
             "shop_id": inv.shop_id,
@@ -672,7 +716,14 @@ def get_invoices(db: Session = Depends(get_db)):
             "shop_name": party_name,
             "shop_phone": party_phone,
             "shop_address": party_address,
-            "total_amount": inv.total_amount,
+            "subtotal": subtotal,
+            "discount": discount,
+            "transport_fee": transport_fee,
+            "total_amount": total_amount,
+            "paid_amount": paid_amount,
+            "due_amount": due_amount,
+            "payment_method": getattr(inv, "payment_method", None) or "cash",
+            "reference": getattr(inv, "reference", None) or "ক্যাশ সেলস",
             "status": inv.status,
             "created_at": inv.created_at.isoformat() if getattr(inv, 'created_at', None) is not None else "",
             "items": items

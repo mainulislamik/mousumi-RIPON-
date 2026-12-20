@@ -45,7 +45,13 @@ class Invoice(Base):
     id = Column(Integer, primary_key=True, index=True)
     shop_id = Column(Integer, ForeignKey("shops.id"), nullable=True)
     customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
+    discount = Column(Float, default=0.0)
+    transport_fee = Column(Float, default=0.0)
     total_amount = Column(Float, default=0.0)
+    paid_amount = Column(Float, default=0.0)
+    due_amount = Column(Float, default=0.0)
+    payment_method = Column(String, default="cash")
+    reference = Column(String, default="ক্যাশ সেলস")
     status = Column(String, default="completed") # completed, cancelled, returned
     created_at = Column(DateTime, default=datetime.utcnow)
 

@@ -1,3 +1,52 @@
+const BN_UNDER_100 = [
+  'শূন্য', 'এক', 'দুই', 'তিন', 'চার', 'পাঁচ', 'ছয়', 'সাত', 'আট', 'নয়',
+  'দশ', 'এগারো', 'বারো', 'তেরো', 'চৌদ্দ', 'পনেরো', 'ষোল', 'সতেরো', 'আঠারো', 'উনিশ',
+  'বিশ', 'একুশ', 'বাইশ', 'তেইশ', 'চব্বিশ', 'পঁচিশ', 'ছাব্বিশ', 'সাতাশ', 'আঠাশ', 'ঊনত্রিশ',
+  'ত্রিশ', 'একত্রিশ', 'বত্রিশ', 'তেত্রিশ', 'চৌত্রিশ', 'পঁয়ত্রিশ', 'ছত্রিশ', 'সাঁইত্রিশ', 'আটত্রিশ', 'ঊনচল্লিশ',
+  'চল্লিশ', 'একচল্লিশ', 'বিয়াল্লিশ', 'তেতাল্লিশ', 'চুয়াল্লিশ', 'পঁয়তাল্লিশ', 'ছেচল্লিশ', 'সাতচল্লিশ', 'আটচল্লিশ', 'ঊনপঞ্চাশ',
+  'পঞ্চাশ', 'একান্ন', 'বায়ান্ন', 'তিপ্পান্ন', 'চুয়ান্ন', 'পঞ্চান্ন', 'ছাপ্পান্ন', 'সাতান্ন', 'আটান্ন', 'ঊনষাট',
+  'ষাট', 'একষট্টি', 'বাষট্টি', 'তেষট্টি', 'চৌষট্টি', 'পঁয়ষট্টি', 'ছেষট্টি', 'সাতষট্টি', 'আটষট্টি', 'ঊনসত্তর',
+  'সত্তর', 'একাত্তর', 'বাহাত্তর', 'তিয়াত্তর', 'চুয়াত্তর', 'পঁচাত্তর', 'ছিয়াত্তর', 'সাতাত্তর', 'আটাত্তর', 'ঊনআশি',
+  'আশি', 'একাশি', 'বিরাশি', 'তিরাশি', 'চুরাশি', 'পঁচাশি', 'ছিয়াশি', 'সাতাশি', 'আটাশি', 'ঊননব্বই',
+  'নব্বই', 'একানব্বই', 'বিরানব্বই', 'তিরানব্বই', 'চুরানব্বই', 'পঁচানব্বই', 'ছিয়ানব্বই', 'সাতানব্বই', 'আটানব্বই', 'নিরানব্বই',
+];
+
+function integerToBengaliWords(num) {
+  const n = Math.floor(Math.max(0, num));
+  if (n < 100) return BN_UNDER_100[n];
+  const parts = [];
+  const crore = Math.floor(n / 10000000);
+  const lakh = Math.floor((n % 10000000) / 100000);
+  const thousand = Math.floor((n % 100000) / 1000);
+  const hundred = Math.floor((n % 1000) / 100);
+  const rest = n % 100;
+  if (crore > 0) parts.push(`${integerToBengaliWords(crore)} কোটি`);
+  if (lakh > 0) parts.push(`${BN_UNDER_100[lakh]} লক্ষ`);
+  if (thousand > 0) parts.push(`${BN_UNDER_100[thousand]} হাজার`);
+  if (hundred > 0) parts.push(`${BN_UNDER_100[hundred]} শত`);
+  if (rest > 0) parts.push(BN_UNDER_100[rest]);
+  return parts.join(' ');
+}
+
+export function numberToBengaliWords(amount) {
+  const val = Math.max(0, Number(amount) || 0);
+  const taka = Math.floor(val);
+  const poisha = Math.round((val - taka) * 100);
+  const takaWords = `${integerToBengaliWords(taka)} টাকা`;
+  if (poisha > 0 && poisha < 100) {
+    return `${takaWords} ${BN_UNDER_100[poisha]} পয়সা মাত্র।`;
+  }
+  return `${takaWords} মাত্র।`;
+}
+
+function escapeHtml(value) {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;');
+}
+
 /**
  * Open a printable Mousumi Stores A4 cash memo window for a given invoice.
  */
@@ -16,7 +65,7 @@ export function openMousumiMemo(inv, shops = []) {
       (item, idx) => `
       <tr>
         <td class="c-sl">${idx + 1}</td>
-        <td><b>${item.name}</b> <span style="font-size:12px;color:#5b6275;">(SKU: ${item.sku})</span></td>
+        <td><b>${escapeHtml(item.name)}</b> <span style="font-size:12px;color:#5b6275;">(SKU: ${escapeHtml(item.sku)})</span></td>
         <td class="c-qty">${item.quantity}</td>
         <td class="c-unit">পিস</td>
         <td class="c-rate">৳${Number(item.unit_price || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}</td>
@@ -27,8 +76,13 @@ export function openMousumiMemo(inv, shops = []) {
     .join('');
 
   const sub = items.reduce((acc, i) => acc + Number(i.total_price || 0), 0);
+  const transport = Math.max(0, Number(inv.transport_fee || 0));
   const grand = Number(inv.total_amount || 0);
-  const disc = Math.max(0, sub - grand);
+  const disc = inv.discount != null ? Math.max(0, Number(inv.discount)) : Math.max(0, sub + transport - grand);
+  const paid = inv.paid_amount != null ? Math.max(0, Number(inv.paid_amount)) : grand;
+  const due = inv.due_amount != null ? Math.max(0, Number(inv.due_amount)) : Math.max(0, grand - paid);
+  const reference = (inv.reference || '').trim() || 'ক্যাশ সেলস';
+  const amountInWords = numberToBengaliWords(grand);
 
   const printWindow = window.open('', '_blank');
   if (!printWindow) return;
@@ -120,11 +174,11 @@ export function openMousumiMemo(inv, shops = []) {
           <span>📞 ০১৭৬৭-৯৫০৭০৭, ০১৭২২-২৪১৯৫৭ (আলামিন)</span>
         </div>
         <div class="info">
-          <div class="field"><label>সূত্রঃ</label><span>ক্যাশ সেলস</span></div>
+          <div class="field"><label>সূত্রঃ</label><span>${escapeHtml(reference)}</span></div>
           <div class="field"><label>তারিখঃ</label><span>${dateStr}</span></div>
-          <div class="field"><label>নামঃ</label><span>${shopObj.name || 'সাধারণ ক্রেতা'}</span></div>
-          <div class="field"><label>মোবাইলঃ</label><span>${shopObj.phone || ''}</span></div>
-          <div class="field full"><label>ঠিকানাঃ</label><span>${shopObj.address || 'বাকেরগঞ্জ, বরিশাল'}</span></div>
+          <div class="field"><label>নামঃ</label><span>${escapeHtml(shopObj.name || 'সাধারণ ক্রেতা')}</span></div>
+          <div class="field"><label>মোবাইলঃ</label><span>${escapeHtml(shopObj.phone || '')}</span></div>
+          <div class="field full"><label>ঠিকানাঃ</label><span>${escapeHtml(shopObj.address || 'বাকেরগঞ্জ, বরিশাল')}</span></div>
         </div>
         <table>
           <thead>
@@ -144,16 +198,16 @@ export function openMousumiMemo(inv, shops = []) {
         <div class="bottom">
           <div class="words">
             <label>কথায়ঃ</label>
-            <div class="val">টাকা মাত্র।</div>
-            <div style="margin-top:10px;"><label>পেমেন্ট মেথড:</label> <span>${inv.payment_method || 'Cash'}</span></div>
+            <div class="val">${escapeHtml(amountInWords)}</div>
+            <div style="margin-top:10px;"><label>পেমেন্ট মেথড:</label> <span>${escapeHtml(inv.payment_method || 'Cash')}</span></div>
           </div>
           <div class="totals">
             <div class="row"><span>মোট</span><span>৳${sub.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
             <div class="row"><span>ছাড় (−)</span><span>৳${disc.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
-            <div class="row"><span>পরিবহন/অন্যান্য (+)</span><span>৳0.00</span></div>
+            <div class="row"><span>পরিবহন/অন্যান্য (+)</span><span>৳${transport.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
             <div class="row grand"><span>সর্বমোট</span><span>৳${grand.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
-            <div class="row"><span>জমা</span><span>৳${grand.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
-            <div class="row due"><span>বাকি</span><span>৳0.00</span></div>
+            <div class="row"><span>জমা</span><span>৳${paid.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
+            <div class="row due"><span>বাকি</span><span>৳${due.toLocaleString('en-IN', { minimumFractionDigits: 2 })}</span></div>
           </div>
         </div>
         <div class="sign">
