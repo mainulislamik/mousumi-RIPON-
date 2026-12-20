@@ -89,23 +89,21 @@ export default function Dashboard({ setActiveTab, lang = 'bn' }) {
 
   const loadDashboardData = async () => {
     try {
-      const [prodRes, shopRes, custRes, analyticsRes, invoiceRes] = await Promise.all([
+      const [prodRes, shopRes, custRes, invoiceRes] = await Promise.all([
         axios.get('/api/damage/products'),
         axios.get('/api/shops'),
         axios.get('/api/customers').catch(() => ({ data: [] })),
-        axios.get('/api/analytics/top-selling?filter=all_time'),
         axios.get('/api/invoices')
       ]);
 
       const prods = prodRes.data;
       const shops = shopRes.data;
       const customers = custRes.data || [];
-      const analytics = analyticsRes.data;
-
-      const totalRev = analytics.reduce((acc, curr) => acc + curr.total_sales_amount, 0);
-      const totalDam = prods.reduce((acc, curr) => acc + curr.damaged_stock, 0);
 
       const completed = invoiceRes.data.filter((inv) => (inv.status || 'completed') === 'completed');
+      const totalRev = completed.reduce((acc, inv) => acc + Number(inv.total_amount || 0), 0);
+      const totalDam = prods.reduce((acc, curr) => acc + curr.damaged_stock, 0);
+
       setTrend(bucketByDay(completed, lastDays(TREND_DAYS), (inv) => inv.created_at, (inv) => inv.total_amount));
 
       setStats({

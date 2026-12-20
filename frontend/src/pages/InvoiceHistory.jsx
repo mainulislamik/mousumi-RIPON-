@@ -6,6 +6,7 @@ import {
   useMediaQuery, useTheme,
 } from '@mui/material';
 import CloseIcon from '@mui/icons-material/Close';
+import CancelOutlinedIcon from '@mui/icons-material/CancelOutlined';
 import PrintOutlinedIcon from '@mui/icons-material/PrintOutlined';
 import ReceiptLongOutlinedIcon from '@mui/icons-material/ReceiptLongOutlined';
 import SearchIcon from '@mui/icons-material/Search';
@@ -22,6 +23,8 @@ export default function InvoiceHistory({ lang = 'bn' }) {
   const [tab, setTab] = useState('all');
   const [search, setSearch] = useState('');
   const [loadFailed, setLoadFailed] = useState(false);
+  const [actionMsg, setActionMsg] = useState({ type: '', text: '' });
+  const [cancellingId, setCancellingId] = useState(null);
   const [selectedInvoice, setSelectedInvoice] = useState(null);
 
   const loadInvoices = useCallback(async () => {
@@ -52,7 +55,7 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         all: 'সব',
         completed: 'সম্পন্ন',
         cancelled: 'বাতিল',
-        search: 'মেমো নং, ক্রেতা, ফোন বা পণ্য দিয়ে খুঁজুন',
+        search: 'মেমো, ক্রেতা বা ফোন খুঁজুন',
         colMemo: 'মেমো নং',
         colCustomer: 'দোকান / ক্রেতা',
         colItems: 'পণ্যসমূহ',
@@ -81,6 +84,10 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         transportLabel: 'পরিবহন / অন্যান্য (+)',
         paidLabel: 'জমা',
         dueLabel: 'বাকি',
+        cancelInvoice: 'বাতিল করুন',
+        confirmCancel: (memo) => `মেমো #${memo} বাতিল করলে পণ্যের স্টক আবার যোগ হবে। আপনি কি নিশ্চিত?`,
+        cancelSuccess: (memo) => `মেমো #${memo} বাতিল করা হয়েছে এবং স্টক ফেরত নেওয়া হয়েছে।`,
+        cancelFailed: 'ইনভয়েস বাতিল করা যায়নি।',
       }
     : {
         title: 'Invoice History & Cash Memos',
@@ -119,6 +126,10 @@ export default function InvoiceHistory({ lang = 'bn' }) {
         transportLabel: 'Transport / Others (+)',
         paidLabel: 'Paid',
         dueLabel: 'Due',
+        cancelInvoice: 'Cancel',
+        confirmCancel: (memo) => `Cancelling Memo #${memo} will restore product stock. Continue?`,
+        cancelSuccess: (memo) => `Memo #${memo} cancelled and stock restored.`,
+        cancelFailed: 'Failed to cancel invoice.',
       };
 
   const completedInvoices = useMemo(
@@ -165,6 +176,23 @@ export default function InvoiceHistory({ lang = 'bn' }) {
     [invoices, tab, query]
   );
 
+  const handleCancelInvoice = async (inv) => {
+    if (!window.confirm(copy.confirmCancel(inv.id))) return;
+    setCancellingId(inv.id);
+    setActionMsg({ type: '', text: '' });
+    try {
+      await axios.post(`/api/invoices/${inv.id}/cancel`);
+      setActionMsg({ type: 'success', text: copy.cancelSuccess(inv.id) });
+      setSelectedInvoice(null);
+      loadInvoices();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setActionMsg({ type: 'error', text: typeof detail === 'string' ? detail : copy.cancelFailed });
+    } finally {
+      setCancellingId(null);
+    }
+  };
+
   const formatItemsSummary = (items = []) => {
     if (!items.length) return '—';
     const first = items[0];
@@ -189,6 +217,11 @@ export default function InvoiceHistory({ lang = 'bn' }) {
       {loadFailed && (
         <Alert severity="error" sx={{ mb: 3 }}>
           {copy.loadFailed}
+        </Alert>
+      )}
+      {actionMsg.text && (
+        <Alert severity={actionMsg.type || 'info'} sx={{ mb: 3 }} onClose={() => setActionMsg({ type: '', text: '' })}>
+          {actionMsg.text}
         </Alert>
       )}
 
@@ -262,6 +295,77 @@ export default function InvoiceHistory({ lang = 'bn' }) {
           />
         </Stack>
 
+        {isMobile ? (
+          <Stack spacing={1.5} sx={{ p: 1.5 }}>
+            {visibleInvoices.length === 0 ? (
+              <Typography align="center" sx={{ py: 4, color: 'text.secondary' }}>
+                {copy.empty}
+              </Typography>
+            ) : (
+              visibleInvoices.map((inv) => {
+                const status = inv.status || 'completed';
+                return (
+                  <Paper key={inv.id} variant="outlined" sx={{ p: 2, borderRadius: 2 }}>
+                    <Stack direction="row" justifyContent="space-between" alignItems="flex-start" spacing={1}>
+                      <Box sx={{ minWidth: 0 }}>
+                        <Stack direction="row" alignItems="center" spacing={1}>
+                          <Typography variant="subtitle2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                            #{inv.id}
+                          </Typography>
+                          <Chip
+                            size="small"
+                            label={status === 'completed' ? copy.completed : copy.cancelled}
+                            color={status === 'completed' ? 'success' : 'default'}
+                            variant="outlined"
+                          />
+                        </Stack>
+                        <Typography variant="body2" sx={{ fontWeight: 600, mt: 0.5 }}>
+                          {inv.shop_name}
+                        </Typography>
+                        {inv.shop_phone && (
+                          <Typography variant="caption" color="text.secondary" sx={{ fontFamily: 'monospace' }}>
+                            {inv.shop_phone}
+                          </Typography>
+                        )}
+                      </Box>
+                      <Box sx={{ textAlign: 'right' }}>
+                        <Typography variant="subtitle2" sx={{ fontWeight: 700, fontVariantNumeric: 'tabular-nums' }}>
+                          {formatTaka(inv.total_amount)}
+                        </Typography>
+                        {(Number(inv.due_amount) || 0) > 0 && (
+                          <Typography variant="caption" display="block" color="error.main" sx={{ fontWeight: 600 }}>
+                            {copy.dueLabel}: {formatTaka(inv.due_amount)}
+                          </Typography>
+                        )}
+                      </Box>
+                    </Stack>
+                    <Typography variant="caption" color="text.secondary" display="block" sx={{ mt: 1 }}>
+                      {formatItemsSummary(inv.items)}
+                    </Typography>
+                    <Stack direction="row" justifyContent="space-between" alignItems="center" sx={{ mt: 1.5, pt: 1, borderTop: 1, borderColor: 'divider' }}>
+                      <Typography variant="caption" color="text.secondary">
+                        {inv.created_at ? new Date(inv.created_at).toLocaleDateString(lang === 'bn' ? 'bn-BD' : 'en-GB') : '—'}
+                      </Typography>
+                      <Stack direction="row" spacing={1}>
+                        <Button size="small" variant="text" onClick={() => setSelectedInvoice(inv)}>
+                          {copy.details}
+                        </Button>
+                        <Button
+                          size="small"
+                          variant="outlined"
+                          startIcon={<PrintOutlinedIcon />}
+                          onClick={() => openMousumiMemo(inv, shops)}
+                        >
+                          {copy.printMemo}
+                        </Button>
+                      </Stack>
+                    </Stack>
+                  </Paper>
+                );
+              })
+            )}
+          </Stack>
+        ) : (
         <TableContainer>
           <Table size="small">
             <TableHead>
@@ -344,6 +448,19 @@ export default function InvoiceHistory({ lang = 'bn' }) {
                           >
                             {copy.printMemo}
                           </Button>
+                          {status === 'completed' && (
+                            <Tooltip title={copy.cancelInvoice}>
+                              <IconButton
+                                size="small"
+                                color="error"
+                                aria-label={copy.cancelInvoice}
+                                disabled={cancellingId === inv.id}
+                                onClick={() => handleCancelInvoice(inv)}
+                              >
+                                <CancelOutlinedIcon fontSize="small" />
+                              </IconButton>
+                            </Tooltip>
+                          )}
                         </Stack>
                       </TableCell>
                     </TableRow>
@@ -353,6 +470,7 @@ export default function InvoiceHistory({ lang = 'bn' }) {
             </TableBody>
           </Table>
         </TableContainer>
+        )}
       </Paper>
 
       {/* Invoice Details Dialog */}
@@ -469,18 +587,30 @@ export default function InvoiceHistory({ lang = 'bn' }) {
                 </Stack>
               </Stack>
             </DialogContent>
-            <DialogActions sx={{ px: 3, py: 2 }}>
-              <Button onClick={() => setSelectedInvoice(null)} color="inherit">
-                {copy.close}
-              </Button>
-              <Button
-                variant="contained"
-                startIcon={<PrintOutlinedIcon />}
-                onClick={() => openMousumiMemo(selectedInvoice, shops)}
-                sx={{ fontWeight: 600 }}
-              >
-                {copy.printMemo}
-              </Button>
+            <DialogActions sx={{ px: 3, py: 2, justifyContent: (selectedInvoice.status || 'completed') === 'completed' ? 'space-between' : 'flex-end' }}>
+              {(selectedInvoice.status || 'completed') === 'completed' && (
+                <Button
+                  color="error"
+                  startIcon={<CancelOutlinedIcon />}
+                  disabled={cancellingId === selectedInvoice.id}
+                  onClick={() => handleCancelInvoice(selectedInvoice)}
+                >
+                  {copy.cancelInvoice}
+                </Button>
+              )}
+              <Stack direction="row" spacing={1}>
+                <Button onClick={() => setSelectedInvoice(null)} color="inherit">
+                  {copy.close}
+                </Button>
+                <Button
+                  variant="contained"
+                  startIcon={<PrintOutlinedIcon />}
+                  onClick={() => openMousumiMemo(selectedInvoice, shops)}
+                  sx={{ fontWeight: 600 }}
+                >
+                  {copy.printMemo}
+                </Button>
+              </Stack>
             </DialogActions>
           </>
         )}

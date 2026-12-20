@@ -1,4 +1,4 @@
-from sqlalchemy import Column, Integer, String, Float, DateTime, ForeignKey, Text
+from sqlalchemy import Boolean, Column, Integer, String, Float, DateTime, ForeignKey, Text
 from sqlalchemy.orm import relationship
 from datetime import datetime
 from database import Base
@@ -76,7 +76,8 @@ class DamageReturn(Base):
     __tablename__ = "damage_returns"
 
     id = Column(Integer, primary_key=True, index=True)
-    shop_id = Column(Integer, ForeignKey("shops.id"))
+    shop_id = Column(Integer, ForeignKey("shops.id"), nullable=True)
+    customer_id = Column(Integer, ForeignKey("customers.id"), nullable=True)
     product_id = Column(Integer, ForeignKey("products.id"))
     damaged_quantity = Column(Integer, default=0)
     return_date = Column(DateTime, default=datetime.utcnow)
@@ -85,6 +86,7 @@ class DamageReturn(Base):
     received_by = Column(String)
 
     shop = relationship("Shop", back_populates="damage_returns")
+    customer = relationship("Customer")
     product = relationship("Product", back_populates="damage_returns")
 
 class DamageDispatch(Base):
@@ -100,6 +102,47 @@ class DamageDispatch(Base):
     dispatched_by = Column(String)
 
     product = relationship("Product", back_populates="damage_dispatches")
+
+class Employee(Base):
+    __tablename__ = "employees"
+
+    id = Column(Integer, primary_key=True, index=True)
+    name = Column(String, index=True)
+    username = Column(String, unique=True, index=True)
+    phone = Column(String, default="")
+    role = Column(String, default="Sales Employee")  # Super Admin, Sales Employee
+    password_hash = Column(String)
+    is_active = Column(Boolean, default=True)
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+
+class PurchaseBill(Base):
+    __tablename__ = "purchase_bills"
+
+    id = Column(Integer, primary_key=True, index=True)
+    supplier_name = Column(String, index=True)
+    bill_no = Column(String, default="")
+    total_amount = Column(Float, default=0.0)
+    notes = Column(Text, nullable=True)
+    created_by = Column(String, default="Super Admin")
+    created_at = Column(DateTime, default=datetime.utcnow)
+
+    items = relationship("PurchaseBillItem", back_populates="bill", cascade="all, delete-orphan")
+
+
+class PurchaseBillItem(Base):
+    __tablename__ = "purchase_bill_items"
+
+    id = Column(Integer, primary_key=True, index=True)
+    bill_id = Column(Integer, ForeignKey("purchase_bills.id"))
+    product_id = Column(Integer, ForeignKey("products.id"))
+    quantity = Column(Integer, default=1)
+    unit_cost = Column(Float, default=0.0)
+    total_cost = Column(Float, default=0.0)
+
+    bill = relationship("PurchaseBill", back_populates="items")
+    product = relationship("Product")
+
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"

@@ -65,7 +65,7 @@ export default function Sales({ lang = 'bn' }) {
       setCustomers(custRes.data || []);
       const prodsWithPrice = prodRes.data.map(p => ({
         ...p,
-        price: p.price || 2500
+        price: p.price ?? 0
       }));
       setProducts(prodsWithPrice);
       setInvoices(invRes.data);
@@ -87,7 +87,7 @@ export default function Sales({ lang = 'bn' }) {
       }
       setCart(cart.map(item => item.product_id === product.id ? { ...item, quantity: item.quantity + 1 } : item));
     } else {
-      setCart([...cart, { product_id: product.id, name: product.name, sku: product.sku, quantity: 1, price: product.price || 2500, stock: product.sellable_stock }]);
+      setCart([...cart, { product_id: product.id, name: product.name, sku: product.sku, quantity: 1, price: product.price ?? 0, stock: product.sellable_stock }]);
     }
   };
 
@@ -404,7 +404,7 @@ export default function Sales({ lang = 'bn' }) {
                           <TableCell sx={{ fontWeight: 600 }}>{prod.name}</TableCell>
                           <TableCell sx={{ fontFamily: 'monospace', fontSize: '0.875rem' }}>{prod.sku}</TableCell>
                           <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
-                            {formatTaka(prod.price || 2500)}
+                            {formatTaka(prod.price ?? 0)}
                           </TableCell>
                           <TableCell align="right" sx={{ fontVariantNumeric: 'tabular-nums' }}>
                             {formatNumber(prod.sellable_stock)} {copy.pieces}

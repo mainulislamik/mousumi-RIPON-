@@ -1,4 +1,11 @@
-from fastapi import FastAPI, Depends, HTTPException, Query
+import base64
+import hashlib
+import hmac
+import json
+import os
+import secrets
+import time
+from fastapi import FastAPI, Depends, Header, HTTPException, Query
 from fastapi.middleware.cors import CORSMiddleware
 from sqlalchemy.orm import Session
 from sqlalchemy import func, inspect, text
@@ -6,9 +13,120 @@ from datetime import datetime, timedelta
 from typing import List, Optional
 
 import models
-from database import engine, get_db
+from database import engine, get_db, SessionLocal
 
 from pydantic import BaseModel
+
+AUTH_SECRET = os.getenv("AUTH_SECRET") or hashlib.sha256(
+    (os.getenv("DATABASE_URL", "stockmanagement-secret") + ":mousumi-pos").encode("utf-8")
+).hexdigest()
+TOKEN_TTL_SECONDS = 7 * 24 * 3600
+
+
+def _hash_password(password: str) -> str:
+    salt = secrets.token_bytes(16)
+    dk = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120000)
+    return f"{base64.urlsafe_b64encode(salt).decode()}${base64.urlsafe_b64encode(dk).decode()}"
+
+
+def _verify_password(password: str, stored: str) -> bool:
+    try:
+        salt_b64, dk_b64 = stored.split("$", 1)
+        salt = base64.urlsafe_b64decode(salt_b64.encode())
+        expected = base64.urlsafe_b64decode(dk_b64.encode())
+        actual = hashlib.pbkdf2_hmac("sha256", password.encode("utf-8"), salt, 120000)
+        return hmac.compare_digest(actual, expected)
+    except Exception:
+        return False
+
+
+def _create_token(emp: models.Employee) -> str:
+    payload = {
+        "sub": emp.id,
+        "username": emp.username,
+        "role": emp.role,
+        "exp": int(time.time()) + TOKEN_TTL_SECONDS,
+    }
+    raw = base64.urlsafe_b64encode(json.dumps(payload, separators=(",", ":")).encode("utf-8")).decode("ascii").rstrip("=")
+    sig = base64.urlsafe_b64encode(hmac.new(AUTH_SECRET.encode("utf-8"), raw.encode("ascii"), hashlib.sha256).digest()).decode("ascii").rstrip("=")
+    return f"{raw}.{sig}"
+
+
+def _decode_token(token: str) -> Optional[dict]:
+    try:
+        raw, sig = token.split(".", 1)
+        expected_sig = base64.urlsafe_b64encode(
+            hmac.new(AUTH_SECRET.encode("utf-8"), raw.encode("ascii"), hashlib.sha256).digest()
+        ).decode("ascii").rstrip("=")
+        if not hmac.compare_digest(sig, expected_sig):
+            return None
+        padded = raw + "=" * (-len(raw) % 4)
+        payload = json.loads(base64.urlsafe_b64decode(padded.encode("ascii")).decode("utf-8"))
+        if int(payload.get("exp", 0)) < int(time.time()):
+            return None
+        return payload
+    except Exception:
+        return None
+
+
+def get_current_user(authorization: Optional[str] = Header(None), db: Session = Depends(get_db)) -> models.Employee:
+    if not authorization or not authorization.lower().startswith("bearer "):
+        raise HTTPException(status_code=401, detail="Authentication required.")
+    token = authorization.split(" ", 1)[1].strip()
+    payload = _decode_token(token)
+    if not payload:
+        raise HTTPException(status_code=401, detail="Invalid or expired session.")
+    emp = db.query(models.Employee).filter(models.Employee.id == payload.get("sub")).first()
+    if not emp or not emp.is_active:
+        raise HTTPException(status_code=401, detail="Account is inactive or not found.")
+    return emp
+
+
+def require_admin(user: models.Employee = Depends(get_current_user)) -> models.Employee:
+    if user.role != "Super Admin":
+        raise HTTPException(status_code=403, detail="Super Admin access required.")
+    return user
+
+
+class LoginPayload(BaseModel):
+    username: str
+    password: str
+
+
+class ChangePasswordPayload(BaseModel):
+    current_password: str
+    new_password: str
+
+
+class EmployeeCreate(BaseModel):
+    name: str
+    username: str
+    phone: Optional[str] = ""
+    role: str = "Sales Employee"
+    password: str
+    is_active: bool = True
+
+
+class EmployeeUpdate(BaseModel):
+    name: str
+    phone: Optional[str] = ""
+    role: str = "Sales Employee"
+    password: Optional[str] = None
+    is_active: bool = True
+
+
+class PurchaseItemCreate(BaseModel):
+    product_id: int
+    quantity: int
+    unit_cost: float
+
+
+class PurchaseBillCreate(BaseModel):
+    supplier_name: str
+    bill_no: Optional[str] = ""
+    notes: Optional[str] = ""
+    items: List[PurchaseItemCreate]
+
 
 class InvoiceItemCreate(BaseModel):
     product_id: int
@@ -44,26 +162,54 @@ models.Base.metadata.create_all(bind=engine)
 def _ensure_schema():
     """Ensure columns added after initial table creation exist on existing DBs."""
     inspector = inspect(engine)
-    if "invoices" not in inspector.get_table_names():
-        return
-    cols = {c["name"] for c in inspector.get_columns("invoices")}
-    alter_statements = {
-        "customer_id": "ALTER TABLE invoices ADD COLUMN customer_id INTEGER REFERENCES customers(id)",
-        "discount": "ALTER TABLE invoices ADD COLUMN discount DOUBLE PRECISION DEFAULT 0.0",
-        "transport_fee": "ALTER TABLE invoices ADD COLUMN transport_fee DOUBLE PRECISION DEFAULT 0.0",
-        "paid_amount": "ALTER TABLE invoices ADD COLUMN paid_amount DOUBLE PRECISION",
-        "due_amount": "ALTER TABLE invoices ADD COLUMN due_amount DOUBLE PRECISION DEFAULT 0.0",
-        "payment_method": "ALTER TABLE invoices ADD COLUMN payment_method VARCHAR DEFAULT 'cash'",
-        "reference": "ALTER TABLE invoices ADD COLUMN reference VARCHAR DEFAULT 'ক্যাশ সেলস'",
-    }
-    missing = [stmt for col, stmt in alter_statements.items() if col not in cols]
-    if missing:
+    tables = set(inspector.get_table_names())
+    statements = []
+    if "invoices" in tables:
+        cols = {c["name"] for c in inspector.get_columns("invoices")}
+        alter_invoices = {
+            "customer_id": "ALTER TABLE invoices ADD COLUMN customer_id INTEGER REFERENCES customers(id)",
+            "discount": "ALTER TABLE invoices ADD COLUMN discount DOUBLE PRECISION DEFAULT 0.0",
+            "transport_fee": "ALTER TABLE invoices ADD COLUMN transport_fee DOUBLE PRECISION DEFAULT 0.0",
+            "paid_amount": "ALTER TABLE invoices ADD COLUMN paid_amount DOUBLE PRECISION",
+            "due_amount": "ALTER TABLE invoices ADD COLUMN due_amount DOUBLE PRECISION DEFAULT 0.0",
+            "payment_method": "ALTER TABLE invoices ADD COLUMN payment_method VARCHAR DEFAULT 'cash'",
+            "reference": "ALTER TABLE invoices ADD COLUMN reference VARCHAR DEFAULT 'ক্যাশ সেলস'",
+        }
+        statements.extend(stmt for col, stmt in alter_invoices.items() if col not in cols)
+
+    if "damage_returns" in tables:
+        dr_cols = {c["name"] for c in inspector.get_columns("damage_returns")}
+        if "customer_id" not in dr_cols:
+            statements.append("ALTER TABLE damage_returns ADD COLUMN customer_id INTEGER REFERENCES customers(id)")
+            statements.append("ALTER TABLE damage_returns ALTER COLUMN shop_id DROP NOT NULL")
+
+    if statements:
         with engine.begin() as conn:
-            for stmt in missing:
+            for stmt in statements:
                 conn.execute(text(stmt))
 
 
+def _ensure_default_admin():
+    """Seed initial Super Admin account when employees table is empty."""
+    db = SessionLocal()
+    try:
+        if db.query(models.Employee).count() == 0:
+            admin = models.Employee(
+                name="Super Admin",
+                username="admin",
+                phone="",
+                role="Super Admin",
+                password_hash=_hash_password(os.getenv("DEFAULT_ADMIN_PASSWORD", "admin123")),
+                is_active=True,
+            )
+            db.add(admin)
+            db.commit()
+    finally:
+        db.close()
+
+
 _ensure_schema()
+_ensure_default_admin()
 
 app = FastAPI(title="Stock Management & Analytics System", version="1.0.0")
 
@@ -79,9 +225,57 @@ app.add_middleware(
 def read_root():
     return {"message": "Welcome to Stock Management & Analytics API"}
 
+
+# --- AUTHENTICATION ENDPOINTS ---
+@app.post("/api/auth/login")
+def login(payload: LoginPayload, db: Session = Depends(get_db)):
+    username = payload.username.strip().lower()
+    emp = db.query(models.Employee).filter(func.lower(models.Employee.username) == username).first()
+    if not emp or not _verify_password(payload.password, emp.password_hash):
+        raise HTTPException(status_code=401, detail="Invalid username or password.")
+    if not emp.is_active:
+        raise HTTPException(status_code=403, detail="This account is disabled.")
+    return {
+        "token": _create_token(emp),
+        "user": {
+            "id": emp.id,
+            "name": emp.name,
+            "username": emp.username,
+            "phone": emp.phone or "",
+            "role": emp.role,
+        },
+    }
+
+
+@app.get("/api/auth/me")
+def get_me(user: models.Employee = Depends(get_current_user)):
+    return {
+        "id": user.id,
+        "name": user.name,
+        "username": user.username,
+        "phone": user.phone or "",
+        "role": user.role,
+    }
+
+
+@app.post("/api/auth/change-password")
+def change_password(
+    payload: ChangePasswordPayload,
+    user: models.Employee = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    if not _verify_password(payload.current_password, user.password_hash):
+        raise HTTPException(status_code=400, detail="Current password is incorrect.")
+    if len(payload.new_password or "") < 4:
+        raise HTTPException(status_code=400, detail="New password must be at least 4 characters.")
+    user.password_hash = _hash_password(payload.new_password)
+    db.commit()
+    return {"message": "Password changed successfully"}
+
+
 # --- SEED DATA ENDPOINT ---
 @app.post("/api/seed")
-def seed_database(db: Session = Depends(get_db)):
+def seed_database(db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
     existing = db.query(models.Product).first()
     if existing:
         return {"message": "Database already seeded"}
@@ -138,7 +332,8 @@ def get_top_selling_products(
     start_date: Optional[str] = None,
     end_date: Optional[str] = None,
     search: Optional[str] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: models.Employee = Depends(get_current_user),
 ):
     now = datetime.utcnow()
     query_start = None
@@ -212,8 +407,8 @@ class ProductWrite(BaseModel):
     user: str = "Super Admin"
 
 @app.get("/api/damage/products")
-def get_products_stock(db: Session = Depends(get_db)):
-    products = db.query(models.Product).all()
+def get_products_stock(db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
+    products = db.query(models.Product).order_by(models.Product.id.desc()).all()
     return [{
         "id": p.id,
         "name": p.name,
@@ -225,7 +420,7 @@ def get_products_stock(db: Session = Depends(get_db)):
     } for p in products]
 
 @app.post("/api/products")
-def create_product(payload: ProductWrite, db: Session = Depends(get_db)):
+def create_product(payload: ProductWrite, db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
     name, sku = payload.name.strip(), payload.sku.strip()
     if not name or not sku:
         raise HTTPException(status_code=400, detail="Product name and SKU are required.")
@@ -242,14 +437,14 @@ def create_product(payload: ProductWrite, db: Session = Depends(get_db)):
     db.add(models.AuditLog(
         action="PRODUCT_CREATE",
         details=f"Created product {name} (SKU: {sku}) with {payload.sellable_stock} sellable pieces.",
-        user=payload.user
+        user=user.name
     ))
     db.commit()
     db.refresh(product)
     return {"id": product.id, "message": "Product created successfully"}
 
 @app.put("/api/products/{product_id}")
-def update_product(product_id: int, payload: ProductWrite, db: Session = Depends(get_db)):
+def update_product(product_id: int, payload: ProductWrite, db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
@@ -282,10 +477,36 @@ def update_product(product_id: int, payload: ProductWrite, db: Session = Depends
         db.add(models.AuditLog(
             action="PRODUCT_UPDATE",
             details=f"Updated product {name} (SKU: {sku}): " + "; ".join(changes) + ".",
-            user=payload.user
+            user=user.name
         ))
     db.commit()
     return {"id": product.id, "message": "Product updated successfully"}
+
+
+@app.delete("/api/products/{product_id}")
+def delete_product(product_id: int, db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    product = db.query(models.Product).filter(models.Product.id == product_id).first()
+    if not product:
+        raise HTTPException(status_code=404, detail="Product not found.")
+    has_refs = (
+        db.query(models.InvoiceItem).filter(models.InvoiceItem.product_id == product_id).first()
+        or db.query(models.DamageReturn).filter(models.DamageReturn.product_id == product_id).first()
+        or db.query(models.DamageDispatch).filter(models.DamageDispatch.product_id == product_id).first()
+        or db.query(models.PurchaseBillItem).filter(models.PurchaseBillItem.product_id == product_id).first()
+    )
+    if has_refs:
+        raise HTTPException(
+            status_code=409,
+            detail="Cannot delete product with existing sales, purchase, or damage records.",
+        )
+    db.add(models.AuditLog(
+        action="PRODUCT_DELETE",
+        details=f"Deleted product {product.name} (SKU: {product.sku}).",
+        user=user.name,
+    ))
+    db.delete(product)
+    db.commit()
+    return {"message": "Product deleted successfully"}
 
 def _party_stats(db: Session, fk_column):
     """Aggregate completed invoice counts, totals, and latest dates per shop/customer id."""
@@ -311,7 +532,7 @@ def _party_stats(db: Session, fk_column):
 
 
 @app.get("/api/customers")
-def get_customers(search: Optional[str] = None, db: Session = Depends(get_db)):
+def get_customers(search: Optional[str] = None, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     q = db.query(models.Customer)
     if search:
         s_str = f"%{search}%"
@@ -331,7 +552,7 @@ def get_customers(search: Optional[str] = None, db: Session = Depends(get_db)):
 
 
 @app.post("/api/customers")
-def create_customer(payload: CustomerCreate, db: Session = Depends(get_db)):
+def create_customer(payload: CustomerCreate, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     name = payload.name.strip()
     phone = (payload.phone or "").strip() or None
     address = (payload.address or "").strip()
@@ -347,7 +568,7 @@ def create_customer(payload: CustomerCreate, db: Session = Depends(get_db)):
 
 
 @app.put("/api/customers/{customer_id}")
-def update_customer(customer_id: int, payload: CustomerCreate, db: Session = Depends(get_db)):
+def update_customer(customer_id: int, payload: CustomerCreate, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     customer = db.query(models.Customer).filter(models.Customer.id == customer_id).first()
     if not customer:
         raise HTTPException(status_code=404, detail="Customer not found.")
@@ -370,7 +591,7 @@ def update_customer(customer_id: int, payload: CustomerCreate, db: Session = Dep
 
 
 @app.get("/api/shops")
-def get_shops(search: Optional[str] = None, db: Session = Depends(get_db)):
+def get_shops(search: Optional[str] = None, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     q = db.query(models.Shop)
     if search:
         s_str = f"%{search}%"
@@ -390,7 +611,7 @@ def get_shops(search: Optional[str] = None, db: Session = Depends(get_db)):
 
 
 @app.post("/api/shops")
-def create_shop(payload: ShopWrite, db: Session = Depends(get_db)):
+def create_shop(payload: ShopWrite, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     name = payload.name.strip()
     phone = (payload.phone or "").strip()
     address = (payload.address or "").strip()
@@ -404,7 +625,7 @@ def create_shop(payload: ShopWrite, db: Session = Depends(get_db)):
 
 
 @app.put("/api/shops/{shop_id}")
-def update_shop(shop_id: int, payload: ShopWrite, db: Session = Depends(get_db)):
+def update_shop(shop_id: int, payload: ShopWrite, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
     if not shop:
         raise HTTPException(status_code=404, detail="Shop not found.")
@@ -419,24 +640,36 @@ def update_shop(shop_id: int, payload: ShopWrite, db: Session = Depends(get_db))
 
 @app.post("/api/damage/return-entry")
 def create_damage_return(
-    shop_id: int,
     product_id: int,
     damaged_quantity: int,
     reason: str,
     received_by: str,
+    shop_id: Optional[int] = None,
+    customer_id: Optional[int] = None,
     remarks: Optional[str] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: models.Employee = Depends(get_current_user),
 ):
     if damaged_quantity <= 0:
         raise HTTPException(status_code=400, detail="Damaged quantity must be greater than zero.")
-    
+    if not shop_id and not customer_id:
+        raise HTTPException(status_code=400, detail="Please select a shop or customer.")
+
     product = db.query(models.Product).filter(models.Product.id == product_id).first()
     if not product:
         raise HTTPException(status_code=404, detail="Product not found.")
-    
-    shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
-    if not shop:
-        raise HTTPException(status_code=404, detail="Shop not found.")
+
+    party_name = ""
+    if shop_id:
+        shop = db.query(models.Shop).filter(models.Shop.id == shop_id).first()
+        if not shop:
+            raise HTTPException(status_code=404, detail="Shop not found.")
+        party_name = shop.name
+    if customer_id:
+        customer = db.query(models.Customer).filter(models.Customer.id == customer_id).first()
+        if not customer:
+            raise HTTPException(status_code=404, detail="Customer not found.")
+        party_name = customer.name
 
     # IMPORTANT: Damaged products must NEVER be added to normal available inventory.
     # Maintain two separate stock quantities: Available / Sellable Stock vs Damaged Stock.
@@ -445,19 +678,19 @@ def create_damage_return(
 
     damage_return = models.DamageReturn(
         shop_id=shop_id,
+        customer_id=customer_id,
         product_id=product_id,
         damaged_quantity=damaged_quantity,
         reason=reason,
         remarks=remarks,
-        received_by=received_by
+        received_by=received_by or user.name
     )
     db.add(damage_return)
 
-    # Audit log
     audit = models.AuditLog(
         action="DAMAGE_RETURN_ENTRY",
-        details=f"Received {damaged_quantity} damaged pieces of {product.name} (SKU: {product.sku}) from shop {shop.name}. Reason: {reason}",
-        user=received_by
+        details=f"Received {damaged_quantity} damaged pieces of {product.name} (SKU: {product.sku}) from {party_name}. Reason: {reason}",
+        user=received_by or user.name
     )
     db.add(audit)
     db.commit()
@@ -472,7 +705,8 @@ def dispatch_damage_to_company(
     dispatched_by: str,
     reference_no: Optional[str] = None,
     remarks: Optional[str] = None,
-    db: Session = Depends(get_db)
+    db: Session = Depends(get_db),
+    user: models.Employee = Depends(require_admin),
 ):
     if quantity_sent <= 0:
         raise HTTPException(status_code=400, detail="Quantity sent must be greater than zero.")
@@ -494,14 +728,14 @@ def dispatch_damage_to_company(
         quantity_sent=quantity_sent,
         reference_no=reference_no,
         remarks=remarks,
-        dispatched_by=dispatched_by
+        dispatched_by=dispatched_by or user.name
     )
     db.add(dispatch)
 
     audit = models.AuditLog(
         action="DAMAGE_COMPANY_DISPATCH",
         details=f"Dispatched {quantity_sent} damaged pieces of {product.name} (SKU: {product.sku}) to supplier/company {company_name}.",
-        user=dispatched_by
+        user=dispatched_by or user.name
     )
     db.add(audit)
     db.commit()
@@ -509,9 +743,9 @@ def dispatch_damage_to_company(
     return {"message": "Damage dispatch to company recorded successfully", "remaining_damaged_stock": product.damaged_stock}
 
 @app.get("/api/damage/reports")
-def get_damage_reports(db: Session = Depends(get_db)):
-    returns = db.query(models.DamageReturn).all()
-    dispatches = db.query(models.DamageDispatch).all()
+def get_damage_reports(db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
+    returns = db.query(models.DamageReturn).order_by(models.DamageReturn.return_date.desc()).all()
+    dispatches = db.query(models.DamageDispatch).order_by(models.DamageDispatch.dispatch_date.desc()).all()
     products = db.query(models.Product).all()
 
     total_damaged_received = sum(r.damaged_quantity for r in returns)
@@ -525,7 +759,7 @@ def get_damage_reports(db: Session = Depends(get_db)):
 
     shop_wise = {}
     for r in returns:
-        sname = r.shop.name if r.shop else "Unknown"
+        sname = r.shop.name if r.shop else (r.customer.name if r.customer else "Unknown")
         shop_wise[sname] = shop_wise.get(sname, 0) + r.damaged_quantity
 
     company_wise = {}
@@ -544,7 +778,7 @@ def get_damage_reports(db: Session = Depends(get_db)):
         "company_wise_returns": company_wise,
         "returns_history": [{
             "id": r.id,
-            "shop_name": r.shop.name if r.shop else "",
+            "shop_name": r.shop.name if r.shop else (r.customer.name if r.customer else ""),
             "product_name": r.product.name if r.product else "",
             "sku": r.product.sku if r.product else "",
             "damaged_quantity": r.damaged_quantity,
@@ -567,7 +801,7 @@ def get_damage_reports(db: Session = Depends(get_db)):
     }
 
 @app.get("/api/audit-logs")
-def get_audit_logs(db: Session = Depends(get_db)):
+def get_audit_logs(db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
     logs = db.query(models.AuditLog).order_by(models.AuditLog.timestamp.desc()).all()
     return [{
         "id": l.id,
@@ -578,7 +812,7 @@ def get_audit_logs(db: Session = Depends(get_db)):
     } for l in logs]
 
 @app.post("/api/invoices")
-def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
+def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     if not payload.items:
         raise HTTPException(status_code=400, detail="Cart is empty.")
 
@@ -683,7 +917,7 @@ def create_invoice(payload: InvoiceCreate, db: Session = Depends(get_db)):
     }
 
 @app.get("/api/invoices")
-def get_invoices(db: Session = Depends(get_db)):
+def get_invoices(db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
     invoices = db.query(models.Invoice).order_by(models.Invoice.created_at.desc()).all()
     result = []
     for inv in invoices:
@@ -729,3 +963,236 @@ def get_invoices(db: Session = Depends(get_db)):
             "items": items
         })
     return result
+
+
+@app.post("/api/invoices/{invoice_id}/cancel")
+def cancel_invoice(invoice_id: int, db: Session = Depends(get_db), user: models.Employee = Depends(get_current_user)):
+    invoice = db.query(models.Invoice).filter(models.Invoice.id == invoice_id).first()
+    if not invoice:
+        raise HTTPException(status_code=404, detail="Invoice not found.")
+    if invoice.status == "cancelled":
+        raise HTTPException(status_code=400, detail="Invoice is already cancelled.")
+    for item in invoice.items:
+        product = db.query(models.Product).filter(models.Product.id == item.product_id).first()
+        if product:
+            product.sellable_stock = int(product.sellable_stock or 0) + int(item.quantity or 0)
+    invoice.status = "cancelled"
+    db.add(models.AuditLog(
+        action="INVOICE_CANCEL",
+        details=f"Cancelled invoice #{invoice.id} (total {invoice.total_amount}) and restored stock.",
+        user=user.name,
+    ))
+    db.commit()
+    return {"message": "Invoice cancelled and stock restored", "invoice_id": invoice.id}
+
+
+# --- PURCHASE BILLS (STOCK IN) ---
+@app.get("/api/purchase-bills")
+def get_purchase_bills(db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    bills = db.query(models.PurchaseBill).order_by(models.PurchaseBill.created_at.desc()).all()
+    result = []
+    for b in bills:
+        items = []
+        for bi in b.items:
+            prod = db.query(models.Product).filter(models.Product.id == bi.product_id).first()
+            items.append({
+                "product_id": bi.product_id,
+                "name": prod.name if prod else "Unknown",
+                "sku": prod.sku if prod else "",
+                "quantity": bi.quantity,
+                "unit_cost": bi.unit_cost,
+                "total_cost": bi.total_cost,
+            })
+        result.append({
+            "id": b.id,
+            "supplier_name": b.supplier_name,
+            "bill_no": b.bill_no or "",
+            "total_amount": b.total_amount,
+            "notes": b.notes or "",
+            "created_by": b.created_by,
+            "created_at": b.created_at.isoformat() if b.created_at else "",
+            "items": items,
+        })
+    return result
+
+
+@app.post("/api/purchase-bills")
+def create_purchase_bill(payload: PurchaseBillCreate, db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    supplier_name = payload.supplier_name.strip()
+    if not supplier_name:
+        raise HTTPException(status_code=400, detail="Supplier name is required.")
+    if not payload.items:
+        raise HTTPException(status_code=400, detail="Purchase bill has no items.")
+
+    validated = []
+    for item_data in payload.items:
+        if item_data.quantity <= 0 or item_data.unit_cost < 0:
+            raise HTTPException(status_code=400, detail="Quantity must be positive and unit cost non-negative.")
+        product = db.query(models.Product).filter(models.Product.id == item_data.product_id).first()
+        if not product:
+            raise HTTPException(status_code=404, detail=f"Product {item_data.product_id} not found.")
+        validated.append((product, item_data))
+
+    total_amount = sum(i.quantity * i.unit_cost for _, i in validated)
+    bill = models.PurchaseBill(
+        supplier_name=supplier_name,
+        bill_no=(payload.bill_no or "").strip(),
+        total_amount=total_amount,
+        notes=(payload.notes or "").strip(),
+        created_by=user.name,
+    )
+    db.add(bill)
+    db.flush()
+
+    for product, item_data in validated:
+        product.sellable_stock = int(product.sellable_stock or 0) + int(item_data.quantity)
+        if item_data.unit_cost > 0:
+            product.cost = float(item_data.unit_cost)
+            if not product.price:
+                product.price = float(item_data.unit_cost)
+        db.add(models.PurchaseBillItem(
+            bill_id=bill.id,
+            product_id=product.id,
+            quantity=item_data.quantity,
+            unit_cost=item_data.unit_cost,
+            total_cost=item_data.quantity * item_data.unit_cost,
+        ))
+
+    db.add(models.AuditLog(
+        action="PURCHASE_BILL_CREATE",
+        details=f"Recorded purchase bill #{bill.id} from {supplier_name} (total {total_amount}).",
+        user=user.name,
+    ))
+    db.commit()
+    db.refresh(bill)
+    return {"message": "Purchase bill recorded and stock updated", "bill_id": bill.id, "total_amount": total_amount}
+
+
+# --- EMPLOYEES MANAGEMENT ---
+@app.get("/api/employees")
+def get_employees(db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    employees = db.query(models.Employee).order_by(models.Employee.id.asc()).all()
+    return [
+        {
+            "id": e.id,
+            "name": e.name,
+            "username": e.username,
+            "phone": e.phone or "",
+            "role": e.role,
+            "is_active": bool(e.is_active),
+            "created_at": e.created_at.isoformat() if e.created_at else "",
+        }
+        for e in employees
+    ]
+
+
+@app.post("/api/employees")
+def create_employee(payload: EmployeeCreate, db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    name = payload.name.strip()
+    username = payload.username.strip().lower()
+    if not name or not username or len(payload.password or "") < 4:
+        raise HTTPException(status_code=400, detail="Name, username, and password (min 4 chars) are required.")
+    if payload.role not in ("Super Admin", "Sales Employee"):
+        raise HTTPException(status_code=400, detail="Invalid role.")
+    if db.query(models.Employee).filter(func.lower(models.Employee.username) == username).first():
+        raise HTTPException(status_code=409, detail="An employee with this username already exists.")
+    emp = models.Employee(
+        name=name,
+        username=username,
+        phone=(payload.phone or "").strip(),
+        role=payload.role,
+        password_hash=_hash_password(payload.password),
+        is_active=bool(payload.is_active),
+    )
+    db.add(emp)
+    db.commit()
+    db.refresh(emp)
+    return {"id": emp.id, "message": "Employee created successfully"}
+
+
+@app.put("/api/employees/{employee_id}")
+def update_employee(employee_id: int, payload: EmployeeUpdate, db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    emp = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found.")
+    name = payload.name.strip()
+    if not name:
+        raise HTTPException(status_code=400, detail="Name is required.")
+    if payload.role not in ("Super Admin", "Sales Employee"):
+        raise HTTPException(status_code=400, detail="Invalid role.")
+    if emp.role == "Super Admin" and (payload.role != "Super Admin" or not payload.is_active):
+        other_admins = db.query(models.Employee).filter(
+            models.Employee.id != emp.id,
+            models.Employee.role == "Super Admin",
+            models.Employee.is_active.is_(True),
+        ).count()
+        if other_admins == 0:
+            raise HTTPException(status_code=400, detail="Cannot deactivate or demote the last active Super Admin.")
+    emp.name = name
+    emp.phone = (payload.phone or "").strip()
+    emp.role = payload.role
+    emp.is_active = bool(payload.is_active)
+    if payload.password:
+        if len(payload.password) < 4:
+            raise HTTPException(status_code=400, detail="Password must be at least 4 characters.")
+        emp.password_hash = _hash_password(payload.password)
+    db.commit()
+    return {"id": emp.id, "message": "Employee updated successfully"}
+
+
+@app.delete("/api/employees/{employee_id}")
+def delete_employee(employee_id: int, db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    if employee_id == user.id:
+        raise HTTPException(status_code=400, detail="You cannot delete your own active account.")
+    emp = db.query(models.Employee).filter(models.Employee.id == employee_id).first()
+    if not emp:
+        raise HTTPException(status_code=404, detail="Employee not found.")
+    if emp.role == "Super Admin" and emp.is_active:
+        other_admins = db.query(models.Employee).filter(
+            models.Employee.id != emp.id,
+            models.Employee.role == "Super Admin",
+            models.Employee.is_active.is_(True),
+        ).count()
+        if other_admins == 0:
+            raise HTTPException(status_code=400, detail="Cannot delete the last active Super Admin.")
+    db.delete(emp)
+    db.commit()
+    return {"message": "Employee deleted successfully"}
+
+
+# --- LIVE REPORTS SUMMARY ---
+@app.get("/api/reports/summary")
+def get_reports_summary(db: Session = Depends(get_db), user: models.Employee = Depends(require_admin)):
+    products = db.query(models.Product).all()
+    completed_invoices = db.query(models.Invoice).filter(models.Invoice.status == "completed").all()
+    purchase_bills = db.query(models.PurchaseBill).all()
+    damage_returns = db.query(models.DamageReturn).all()
+
+    total_sellable = sum(int(p.sellable_stock or 0) for p in products)
+    total_damaged = sum(int(p.damaged_stock or 0) for p in products)
+    inventory_value = sum(int(p.sellable_stock or 0) * float(p.cost or 0.0) for p in products)
+    total_sales = sum(float(i.total_amount or 0.0) for i in completed_invoices)
+    total_due = sum(float(getattr(i, "due_amount", 0.0) or 0.0) for i in completed_invoices)
+    total_purchases = sum(float(b.total_amount or 0.0) for b in purchase_bills)
+    total_damaged_returned = sum(int(r.damaged_quantity or 0) for r in damage_returns)
+
+    return {
+        "totals": {
+            "products_count": len(products),
+            "sellable_stock": total_sellable,
+            "damaged_stock": total_damaged,
+            "inventory_value": inventory_value,
+            "sales_count": len(completed_invoices),
+            "total_sales": total_sales,
+            "total_due": total_due,
+            "purchases_count": len(purchase_bills),
+            "total_purchases": total_purchases,
+            "damaged_returned": total_damaged_returned,
+        },
+        "overview_bars": [
+            {"key": "sellable", "value": total_sellable},
+            {"key": "sales", "value": sum(int(ii.quantity or 0) for inv in completed_invoices for ii in inv.items)},
+            {"key": "purchases", "value": sum(int(bi.quantity or 0) for b in purchase_bills for bi in b.items)},
+            {"key": "damaged", "value": total_damaged},
+        ],
+    }

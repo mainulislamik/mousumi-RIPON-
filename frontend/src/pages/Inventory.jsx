@@ -13,6 +13,7 @@ import SearchIcon from '@mui/icons-material/Search';
 import ViewModuleOutlinedIcon from '@mui/icons-material/ViewModuleOutlined';
 import TableRowsOutlinedIcon from '@mui/icons-material/TableRowsOutlined';
 import CloseIcon from '@mui/icons-material/Close';
+import DeleteOutlineIcon from '@mui/icons-material/DeleteOutline';
 import axios from 'axios';
 import { translations } from '../translations';
 import StockStatusBadge from '../components/StockStatusBadge';
@@ -85,6 +86,22 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
     }
   };
 
+  const removeProduct = async () => {
+    if (!editing || !window.confirm(copy.confirmDelete)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await axios.delete(`/api/products/${state.product.id}`);
+      onSaved();
+      onClose();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : copy.deleteFailed);
+    } finally {
+      setSaving(false);
+    }
+  };
+
   return (
     <Dialog
       open={state.open}
@@ -136,19 +153,33 @@ function ProductDialog({ state, onClose, onSaved, copy, t, fullScreen }) {
           </Box>
         </Stack>
       </DialogContent>
-      <DialogActions sx={{ px: 3, py: 2, borderTop: fullScreen ? 1 : 0, borderColor: 'divider' }}>
-        <Button onClick={onClose} disabled={saving} color="inherit" sx={{ fontWeight: 500 }}>
-          {copy.cancel}
-        </Button>
-        <Button variant="contained" onClick={save} disabled={saving} sx={{ fontWeight: 600, minWidth: 100 }}>
-          {copy.save}
-        </Button>
+      <DialogActions sx={{ px: 3, py: 2, borderTop: fullScreen ? 1 : 0, borderColor: 'divider', justifyContent: editing ? 'space-between' : 'flex-end' }}>
+        {editing && (
+          <Button
+            onClick={removeProduct}
+            disabled={saving}
+            color="error"
+            startIcon={<DeleteOutlineIcon />}
+            sx={{ fontWeight: 500 }}
+          >
+            {copy.delete}
+          </Button>
+        )}
+        <Stack direction="row" spacing={1}>
+          <Button onClick={onClose} disabled={saving} color="inherit" sx={{ fontWeight: 500 }}>
+            {copy.cancel}
+          </Button>
+          <Button variant="contained" onClick={save} disabled={saving} sx={{ fontWeight: 600, minWidth: 100 }}>
+            {copy.save}
+          </Button>
+        </Stack>
       </DialogActions>
     </Dialog>
   );
 }
 
-export default function Inventory({ lang = 'bn' }) {
+export default function Inventory({ lang = 'bn', userRole = 'Super Admin' }) {
+  const isAdmin = userRole === 'Super Admin';
   const theme = useTheme();
   const isMobile = useMediaQuery(theme.breakpoints.down('sm'));
   const fullScreenDialog = isMobile;
@@ -228,6 +259,9 @@ export default function Inventory({ lang = 'bn' }) {
         damagedCount: (n) => `${formatNumber(n)} টি ড্যামেজ`,
         save: 'সংরক্ষণ',
         cancel: 'বাতিল',
+        delete: 'মুছুন',
+        confirmDelete: 'আপনি কি নিশ্চিতভাবে এই পণ্যটি মুছে ফেলতে চান?',
+        deleteFailed: 'এই পণ্যটি মুছে ফেলা যায়নি (বিক্রি বা ড্যামেজ রেকর্ড থাকতে পারে)।',
         required: 'পণ্যের নাম ও SKU দিতে হবে।',
         invalidNumber: 'স্টক ও দাম শূন্য বা তার বেশি হতে হবে।',
         saveFailed: 'সংরক্ষণ করা যায়নি। আবার চেষ্টা করুন।',
@@ -258,6 +292,9 @@ export default function Inventory({ lang = 'bn' }) {
         damagedCount: (n) => `${formatNumber(n)} damaged`,
         save: 'Save',
         cancel: 'Cancel',
+        delete: 'Delete',
+        confirmDelete: 'Are you sure you want to delete this product?',
+        deleteFailed: 'Could not delete product (it may have existing sales or damage records).',
         required: 'Product name and SKU are required.',
         invalidNumber: 'Stock and prices must be zero or more.',
         saveFailed: 'Could not save. Please try again.',
@@ -283,12 +320,30 @@ export default function Inventory({ lang = 'bn' }) {
   const closeDialog = () => setDialog((d) => ({ ...d, open: false }));
 
   const editButton = (p) => (
-    <Tooltip title={copy.edit}>
-      <IconButton size="small" onClick={() => openDialog(p)} aria-label={`${copy.edit}: ${p.name}`}>
-        <EditOutlinedIcon fontSize="small" />
-      </IconButton>
-    </Tooltip>
+    isAdmin ? (
+      <Tooltip title={copy.edit}>
+        <IconButton size="small" onClick={() => openDialog(p)} aria-label={`${copy.edit}: ${p.name}`}>
+          <EditOutlinedIcon fontSize="small" />
+        </IconButton>
+      </Tooltip>
+    ) : null
   );
+
+  const removeProduct = async () => {
+    if (!editing || !window.confirm(copy.confirmDelete)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await axios.delete(`/api/products/${state.product.id}`);
+      onSaved();
+      onClose();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : copy.deleteFailed);
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
     <Box>
@@ -325,14 +380,16 @@ export default function Inventory({ lang = 'bn' }) {
                 : <ViewModuleOutlinedIcon fontSize="small" />}
             </IconButton>
           </Tooltip>
-          <Button
-            variant="contained"
-            startIcon={<AddOutlinedIcon />}
-            onClick={() => openDialog(null)}
-            sx={{ fontWeight: 600, flexGrow: { xs: 1, sm: 0 } }}
-          >
-            {copy.addProduct}
-          </Button>
+          {isAdmin && (
+            <Button
+              variant="contained"
+              startIcon={<AddOutlinedIcon />}
+              onClick={() => openDialog(null)}
+              sx={{ fontWeight: 600, flexGrow: { xs: 1, sm: 0 } }}
+            >
+              {copy.addProduct}
+            </Button>
+          )}
         </Stack>
       </Stack>
 
@@ -391,7 +448,7 @@ export default function Inventory({ lang = 'bn' }) {
           />
         </Stack>
 
-        <Box sx={{ px: { xs: 1, sm: 2 } }}>
+        <Box sx={{ px: { xs: 0.5, sm: 2 } }}>
           <Tabs
             value={tab}
             onChange={(_, value) => setTab(value)}
@@ -399,7 +456,19 @@ export default function Inventory({ lang = 'bn' }) {
             scrollButtons="auto"
             allowScrollButtonsMobile
             aria-label={copy.level}
-            sx={{ minHeight: 48, '& .MuiTab-root': { minHeight: 48, px: 1.5, textTransform: 'none', fontWeight: 500, color: 'text.secondary' }, '& .MuiTab-root.Mui-selected': { color: 'text.primary' } }}
+            sx={{
+              minHeight: 44,
+              '& .MuiTab-root': {
+                minHeight: 44,
+                minWidth: 'auto',
+                px: { xs: 1, sm: 1.5 },
+                fontSize: { xs: '0.8125rem', sm: '0.875rem' },
+                textTransform: 'none',
+                fontWeight: 500,
+                color: 'text.secondary',
+              },
+              '& .MuiTab-root.Mui-selected': { color: 'text.primary' },
+            }}
           >
             {tabs.map((item) => (
               <Tab
@@ -428,7 +497,23 @@ export default function Inventory({ lang = 'bn' }) {
           )}
           {visibleRows.map((p) => {
             const ratio = Math.min(100, (p.sellable_stock / maxSellable) * 100);
-            return (
+            const removeProduct = async () => {
+    if (!editing || !window.confirm(copy.confirmDelete)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await axios.delete(`/api/products/${state.product.id}`);
+      onSaved();
+      onClose();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : copy.deleteFailed);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
               <Card key={p.id} variant="outlined" sx={{ p: 2, borderRadius: 2, display: 'flex', flexDirection: 'column', gap: 2, minWidth: 0, backgroundImage: 'none' }}>
                 <Box
                   aria-hidden="true"
@@ -554,7 +639,23 @@ export default function Inventory({ lang = 'bn' }) {
                 )}
                 {visibleRows.map((p) => {
                   const ratio = Math.min(100, (p.sellable_stock / maxSellable) * 100);
-                  return (
+                  const removeProduct = async () => {
+    if (!editing || !window.confirm(copy.confirmDelete)) return;
+    setSaving(true);
+    setError('');
+    try {
+      await axios.delete(`/api/products/${state.product.id}`);
+      onSaved();
+      onClose();
+    } catch (err) {
+      const detail = err.response?.data?.detail;
+      setError(typeof detail === 'string' ? detail : copy.deleteFailed);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
                     <TableRow key={p.id} hover>
                       <TableCell sx={{ fontWeight: 500, color: 'text.primary' }}>{p.name}</TableCell>
                       <TableCell><Box component="code" sx={codeSx}>{p.sku}</Box></TableCell>

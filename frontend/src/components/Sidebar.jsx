@@ -1,7 +1,7 @@
 import React from 'react';
 import {
   Drawer, List, ListItem, ListItemButton, ListItemIcon, ListItemText,
-  Divider, Box, Typography, Select, MenuItem, FormControl, InputLabel, IconButton, Tooltip, useTheme
+  Divider, Box, Typography, IconButton, Tooltip, useTheme
 } from '@mui/material';
 import { alpha } from '@mui/material/styles';
 import CloseIcon from '@mui/icons-material/Close';
@@ -19,6 +19,7 @@ import LocalShippingOutlinedIcon from '@mui/icons-material/LocalShippingOutlined
 import GroupOutlinedIcon from '@mui/icons-material/GroupOutlined';
 import BarChartOutlinedIcon from '@mui/icons-material/BarChartOutlined';
 import SettingsOutlinedIcon from '@mui/icons-material/SettingsOutlined';
+import LogoutOutlinedIcon from '@mui/icons-material/LogoutOutlined';
 import { translations } from '../translations';
 
 export const SIDEBAR_WIDTH = 260;
@@ -41,18 +42,19 @@ const NAV_ICONS = {
   settings: SettingsOutlinedIcon,
 };
 
-const SUPER_ADMIN_IDS = [
+export const SUPER_ADMIN_IDS = [
   'dashboard', 'sales', 'inventory', 'shops', 'invoice_history', 'purchase_bills',
   'top_selling', 'damage_management', 'company_returns', 'employees', 'reports', 'settings',
 ];
 
-const SALES_EMPLOYEE_IDS = [
+export const SALES_EMPLOYEE_IDS = [
   'dashboard', 'sales', 'inventory', 'shops', 'invoice_history', 'damage_management',
 ];
 
 export default function Sidebar({
   currentRole,
-  setRole,
+  userName,
+  onLogout,
   activeTab,
   setActiveTab,
   mobileOpen,
@@ -159,19 +161,18 @@ export default function Sidebar({
       </Box>
 
       {!isCollapsed && (
-        <Box sx={{ p: 2 }}>
-          <FormControl fullWidth size="small">
-            <InputLabel id="role-select-label">{t('role') || 'Role'}</InputLabel>
-            <Select
-              labelId="role-select-label"
-              value={currentRole}
-              label={t('role') || 'Role'}
-              onChange={(e) => setRole(e.target.value)}
-            >
-              <MenuItem value="Super Admin">{lang === 'bn' ? 'সুপার এডমিন' : 'Super Admin'}</MenuItem>
-              <MenuItem value="Sales Employee">{lang === 'bn' ? 'সেলস কর্মী' : 'Sales Employee'}</MenuItem>
-            </Select>
-          </FormControl>
+        <Box sx={{ px: 2, py: 1.5 }}>
+          <Typography variant="caption" color="text.secondary" display="block">
+            {t('role') || 'Role'}
+          </Typography>
+          <Typography variant="body2" sx={{ fontWeight: 600, color: 'text.primary' }} noWrap>
+            {userName || (currentRole === 'Super Admin' ? 'Super Admin' : 'Staff')}
+          </Typography>
+          <Typography variant="caption" sx={{ color: 'primary.main', fontWeight: 600 }}>
+            {currentRole === 'Super Admin'
+              ? (lang === 'bn' ? 'সুপার এডমিন' : 'Super Admin')
+              : (lang === 'bn' ? 'সেলস কর্মী' : 'Sales Employee')}
+          </Typography>
         </Box>
       )}
 
@@ -229,6 +230,38 @@ export default function Sidebar({
           );
         })}
       </List>
+
+      {onLogout && (
+        <>
+          <Divider />
+          <List sx={{ py: 1 }}>
+            <ListItem disablePadding sx={{ display: 'block' }}>
+              {isCollapsed ? (
+                <Tooltip title={lang === 'bn' ? 'লগআউট' : 'Sign Out'} placement="right" arrow>
+                  <ListItemButton
+                    onClick={onLogout}
+                    sx={{ ...navItemSx, justifyContent: 'center', px: 0, color: 'error.main' }}
+                  >
+                    <ListItemIcon sx={{ minWidth: 0, justifyContent: 'center', color: 'inherit' }}>
+                      <LogoutOutlinedIcon fontSize="small" />
+                    </ListItemIcon>
+                  </ListItemButton>
+                </Tooltip>
+              ) : (
+                <ListItemButton onClick={onLogout} sx={{ ...navItemSx, px: 1.5, color: 'error.main' }}>
+                  <ListItemIcon sx={{ minWidth: 40, justifyContent: 'center', color: 'inherit' }}>
+                    <LogoutOutlinedIcon fontSize="small" />
+                  </ListItemIcon>
+                  <ListItemText
+                    primary={lang === 'bn' ? 'লগআউট' : 'Sign Out'}
+                    primaryTypographyProps={{ fontSize: '0.9rem', fontWeight: 600 }}
+                  />
+                </ListItemButton>
+              )}
+            </ListItem>
+          </List>
+        </>
+      )}
     </Box>
   );
 
