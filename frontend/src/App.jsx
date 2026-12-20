@@ -20,6 +20,7 @@ const Dashboard = lazy(() => import('./pages/Dashboard'));
 const Inventory = lazy(() => import('./pages/Inventory'));
 const ShopsCustomers = lazy(() => import('./pages/ShopsCustomers'));
 const Sales = lazy(() => import('./pages/Sales'));
+const InvoiceHistory = lazy(() => import('./pages/InvoiceHistory'));
 const Reports = lazy(() => import('./pages/Reports'));
 const DamageManagement = lazy(() => import('./pages/DamageManagement'));
 const TopSellingAnalytics = lazy(() => import('./pages/TopSellingAnalytics'));
@@ -139,6 +140,7 @@ export default function App() {
       case 'sales': return <Sales lang={lang} />;
       case 'inventory': return <Inventory lang={lang} />;
       case 'shops': return <ShopsCustomers lang={lang} />;
+      case 'invoice_history': return <InvoiceHistory lang={lang} />;
       case 'top_selling': return <TopSellingAnalytics lang={lang} />;
       case 'damage_management': return <DamageManagement lang={lang} />;
       case 'reports': return <Reports lang={lang} />;
